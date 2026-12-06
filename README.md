@@ -2,6 +2,8 @@
 
 A minimalist editor for writing pseudocode using [VCAA's notation](https://www.vcaa.vic.edu.au/curriculum/vce-curriculum/vce-study-designs/pseudocode).
 
+Development context and continuation notes are in [HANDOFF.md](HANDOFF.md).
+
 - Syntax colouring, keyword suggestions, and expandable code blocks.
 - Tab / Shift+Tab indentation and automatic block indentation.
 - Keyboard shortcuts for symbols: `<-` becomes `←`, `<=` becomes `≤`, `>=` becomes `≥`, and `!=` becomes `≠`.
@@ -9,8 +11,11 @@ A minimalist editor for writing pseudocode using [VCAA's notation](https://www.v
 - Import one or more `.pseudo` files. Existing files are never replaced on import.
 - Automatic browser-local saving, file naming, copying, and downloads.
 - Find and replace, undo/redo, and keyboard shortcuts for opening and saving files.
+- Run pseudocode in a background worker with console input/output, source-line errors, and Stop.
+- Step forward/backward through execution, with variable watches and graph visualisation.
+- Trace BFS, DFS, Prim, Dijkstra, Bellman–Ford, Floyd–Warshall, transitive closure, PageRank, Kruskal, and topological sort. Editable examples include custom Prim, BFS, and Dijkstra implementations.
 
-Quotes and comments are left unchanged by symbol conversion. The editor is a writing tool; it does not execute or validate algorithms.
+Quotes and comments are left unchanged by symbol conversion. **Run** executes the active file; **Graph / trace** displays recorded steps. See the [executable language reference](LANGUAGE.md) for supported syntax, graph operations, collections, and limits. Graph helpers are editor extensions; arbitrary English descriptions are not executable.
 
 ## Run locally
 
@@ -40,7 +45,10 @@ Files are stored in the browser's local storage, not uploaded to GitHub. Storage
 
 ## Project structure
 
-- `src/` — editor, pseudocode language rules, and file storage.
+- `src/` — editor, parser/interpreter, worker, graph algorithms, visualiser, and file storage.
 - `dist/` — HTML, styling, and the generated JavaScript bundle.
-- `tests/` — notation, indentation, file isolation, and migration tests.
+- `tests/` — editor integration, worker execution, graph correctness, language semantics, and file storage tests.
 - `serve.mjs` — local static preview server.
+- `LANGUAGE.md` — runnable syntax, graph algorithms, and data structures.
+
+Graph algorithm coverage is based on the [VCE Algorithmics (HESS) curriculum](https://vcaa.vic.edu.au/curriculum/vce-curriculum/vce-study-designs/algorithmics/vce-algorithmics-hess). This is an independent editor, not an official VCAA product.

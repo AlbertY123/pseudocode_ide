@@ -1,0 +1,354 @@
+[hidden] {
+  display: none !important;
+}
+.run-primary {
+  background: #6b56ad;
+  color: white;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.run-primary:hover:not(:disabled) {
+  background: #594492;
+  color: white;
+}
+.examples-control {
+  margin: 16px 9px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.examples-control label {
+  font-size: 12px;
+  color: #786c85;
+}
+.examples-control select {
+  font: 13px system-ui;
+  padding: 7px 25px 7px 8px;
+  border: 1px solid #ddd6e6;
+  background: #fff;
+  border-radius: 4px;
+  min-width: 0;
+  width: 100%;
+  color: #655771;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4 3 3 3-3' fill='none' stroke='%23786c85'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+.runtime-panel {
+  height: 43vh;
+  min-height: 190px;
+  max-height: 65vh;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #d8d1e2;
+  background: #fff;
+  overflow: hidden;
+  resize: vertical;
+}
+.runtime-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  height: 37px;
+  flex-shrink: 0;
+  background: #f8f6fb;
+  border-bottom: 1px solid #e9e3ef;
+}
+.runtime-toolbar > [role="tablist"] {
+  display: flex;
+  height: 100%;
+  gap: 5px;
+}
+.runtime-toolbar [role="tab"] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: 13px;
+  padding: 0 10px;
+  color: #887a98;
+}
+.runtime-toolbar [aria-selected="true"] {
+  border-bottom-color: #7a60ae;
+  color: #5e438d;
+}
+.runtime-toolbar #run-status {
+  font-size: 12px;
+  color: #81748e;
+  flex: 1;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.runtime-panel button:focus-visible,
+.runtime-panel input:focus-visible {
+  outline: 2px solid #8a70bb;
+  outline-offset: -2px;
+}
+#editor {
+  min-height: 120px;
+}
+#console-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+#console-lines {
+  overflow: auto;
+  flex: 1;
+  padding: 12px 18px;
+  font: 14px/1.65 var(--mono);
+  min-height: 0;
+}
+.console-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.console-line.system {
+  color: #9b8fa6;
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.console-line.error {
+  color: #b34b58;
+  border: 0;
+  background: #fff3f4;
+  padding: 8px;
+  width: 100%;
+  font: inherit;
+  cursor: pointer;
+}
+.console-line.input {
+  color: #6f56a1;
+}
+#console-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-top: 1px solid #ece6f1;
+  font: 14px var(--mono);
+}
+#input-value {
+  border: 1px solid #cbbcdf;
+  border-radius: 4px;
+  padding: 6px;
+  min-width: 0;
+  flex: 1;
+  font: 14px var(--mono);
+}
+#console-input .button {
+  background: #eee8f7;
+}
+#trace-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.trace-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 11px;
+  border-bottom: 1px solid #f0ebf5;
+  flex-shrink: 0;
+}
+.trace-controls button {
+  border: 1px solid #ded5e8;
+  background: #faf8fd;
+  border-radius: 3px;
+  padding: 4px 7px;
+  font: 12px system-ui;
+}
+.trace-controls input {
+  min-width: 50px;
+  flex: 1;
+  accent-color: #8064af;
+  margin: 0 7px;
+}
+.trace-controls span {
+  font: 11px var(--mono);
+  white-space: nowrap;
+  color: #8e7f9c;
+}
+#trace-caption {
+  padding: 6px 15px;
+  font-size: 13px;
+  color: #7e609f;
+  border-bottom: 1px solid #f0ebf5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+.trace-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.2fr) minmax(200px, 1fr);
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+}
+.graph-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid #ebe5f1;
+}
+#graph-view {
+  min-height: 180px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#graph-view svg {
+  width: 100%;
+  height: 100%;
+  min-height: 190px;
+  max-height: 340px;
+}
+.graph-weight {
+  font: 12px var(--mono);
+}
+.graph-label {
+  font: 12px system-ui;
+  fill: #52405e;
+}
+.graph-legend {
+  display: flex;
+  gap: 14px;
+  padding: 7px 12px;
+  font-size: 11px;
+  color: #a193ab;
+  flex-shrink: 0;
+}
+.graph-legend span:first-child {
+  color: #48846d;
+}
+.graph-legend span:last-child {
+  color: #b28b4e;
+}
+.trace-data {
+  padding: 10px 12px;
+  min-width: 0;
+  overflow: auto;
+}
+.trace-data h3 {
+  font-size: 12px;
+  font-weight: 500;
+  color: #887299;
+  margin: 14px 0 6px;
+}
+.trace-data table {
+  border-collapse: collapse;
+  font: 12px var(--mono);
+  width: 100%;
+  text-align: left;
+}
+.trace-data td,
+.trace-data th {
+  padding: 5px 8px;
+  border-bottom: 1px solid #eee8f3;
+  white-space: nowrap;
+  vertical-align: top;
+}
+.trace-data th {
+  color: #7f6395;
+  font-weight: 500;
+  background: #faf7fd;
+}
+.trace-data td {
+  color: #746080;
+}
+.trace-data td:last-child {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trace-empty {
+  font-size: 14px;
+  color: #a191ad;
+  max-width: 250px;
+  line-height: 1.6;
+  padding: 15px;
+}
+.cm-executingLine {
+  background: #f0e6ff !important;
+  box-shadow: inset 3px 0 #9b75c7;
+}
+.execution-reference code {
+  font: 12px/1.8 var(--mono);
+  overflow-wrap: anywhere;
+}
+.execution-reference > a {
+  font-size: 13px;
+  color: #7e5aa5;
+}
+@media (max-width: 800px) {
+  .runtime-panel {
+    height: 42vh;
+  }
+  .trace-layout {
+    grid-template-columns: minmax(180px, 1fr) minmax(150px, 1fr);
+  }
+  .trace-controls {
+    gap: 3px;
+  }
+  .trace-controls button {
+    padding: 4px 5px;
+  }
+  .graph-legend {
+    gap: 7px;
+    font-size: 10px;
+  }
+  .runtime-toolbar {
+    gap: 5px;
+  }
+  .runtime-toolbar [role="tab"] {
+    padding: 0 7px;
+  }
+}
+@media (max-width: 620px) {
+  .header-actions .button {
+    padding: 6px 8px;
+  }
+  .examples-control {
+    margin: 0;
+    width: 95px;
+    flex-shrink: 0;
+  }
+  .examples-control label {
+    display: none;
+  }
+  .examples-control select {
+    font-size: 11px;
+    padding-left: 5px;
+  }
+  .trace-layout {
+    grid-template-columns: 1fr;
+  }
+  .graph-column {
+    border-right: 0;
+    border-bottom: 1px solid #eee8f3;
+  }
+  .trace-controls button {
+    font-size: 11px;
+    padding: 4px;
+  }
+  .runtime-panel {
+    height: 40vh;
+  }
+  .runtime-toolbar #run-status {
+    font-size: 10px;
+  }
+  .graph-legend {
+    justify-content: center;
+  }
+}

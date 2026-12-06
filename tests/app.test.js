@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {JSDOM} from 'jsdom';
+import {Worker as ThreadWorker} from 'node:worker_threads';
 
 test('editor integration: files, keyboard editing, import, undo and search',async t=>{
   const html=await fs.readFile(new URL('../dist/index.html',import.meta.url),'utf8');
@@ -18,6 +19,12 @@ test('editor integration: files, keyboard editing, import, undo and search',asyn
   window.HTMLElement.prototype.getBoundingClientRect=()=>new window.DOMRect(0,0,800,500);
   window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
   window.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new window.Event('close'));};
+  const workers=new Set();
+  globalThis.Worker=class {
+    constructor(){this.thread=new ThreadWorker(new URL('./worker-harness.mjs',import.meta.url));workers.add(this);this.thread.on('message',data=>this.onmessage?.({data}));this.thread.on('error',error=>this.onerror?.({message:error.message}));}
+    postMessage(data){this.thread.postMessage(data);}
+    terminate(){workers.delete(this);return this.thread.terminate();}
+  };
   window.localStorage.setItem('pseudocode-studio.v1',JSON.stringify({title:'Original',doc:'print 1'}));
   const {EditorView}=await import('@codemirror/view');
   await import('../src/app.js');
@@ -28,6 +35,7 @@ test('editor integration: files, keyboard editing, import, undo and search',asyn
   const setDoc=text=>view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text},selection:{anchor:text.length},userEvent:'input'});
   const rename=text=>{$('document-title').value=text;$('document-title').dispatchEvent(new window.Event('input'));};
   const key=(key,code=key)=>view.contentDOM.dispatchEvent(new window.KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true}));
+  const waitFor=async predicate=>{const until=Date.now()+10000;while(!predicate()&&Date.now()<until)await new Promise(r=>setTimeout(r,20));assert.ok(predicate(),'Expected UI state before timeout');};
   const importFiles=async files=>{
     Object.defineProperty($('file-picker'),'files',{value:files,configurable:true});
     $('file-picker').dispatchEvent(new window.Event('change'));
@@ -71,5 +79,22 @@ test('editor integration: files, keyboard editing, import, undo and search',asyn
       const before=contents();document.querySelector('.file-delete').click();assert.equal($('delete-dialog').open,true);
       $('delete-confirm').click();assert.equal(contents(),before);assert.equal(rows().length,3);
     });
-  } finally {window.dispatchEvent(new window.Event('pagehide'));view.destroy();dom.window.close();}
+    await t.test('Run executes a graph example in a worker and exposes navigable traces',async()=>{
+      $('example-picker').value="Prim's algorithm";$('example-picker').dispatchEvent(new window.Event('change'));
+      $('run-code').click();await waitFor(()=>$('run-status').textContent.startsWith('Finished'));
+      assert.match($('console-lines').textContent,/MST weight: 10/);assert.equal($('graph-view').querySelectorAll('circle').length,5);
+      assert.equal($('trace-tab').getAttribute('aria-selected'),'true');assert.ok(document.querySelector('.cm-executingLine'));
+      const last=$('trace-counter').textContent;$('trace-first').click();assert.match($('trace-counter').textContent,/^1 \/ /);$('trace-next').click();assert.match($('trace-counter').textContent,/^2 \/ /);$('trace-last').click();assert.equal($('trace-counter').textContent,last);
+    });
+    await t.test('console input resumes the worker; errors show source lines',async()=>{
+      setDoc('input n\nprint n * 3');$('run-code').click();await waitFor(()=>$('run-status').textContent==='Waiting for input');
+      assert.equal($('close-output').disabled,true);$('input-value').value='4';$('console-input').dispatchEvent(new window.Event('submit',{cancelable:true}));
+      await waitFor(()=>$('run-status').textContent.startsWith('Finished'));assert.ok([...document.querySelectorAll('.console-line.output')].some(e=>e.textContent==='12'));
+      setDoc('x ← 1\nprint missing');$('run-code').click();await waitFor(()=>$('run-status').textContent==='Error');assert.match(document.querySelector('.console-line.error').textContent,/Line 2: Unknown variable/);
+    });
+    await t.test('Stop and switching files terminate the active worker',async()=>{
+      setDoc('while true\nend while');$('run-code').click();$('stop-code').click();assert.equal($('run-status').textContent,'Stopped');assert.equal($('run-code').disabled,false);
+      setDoc('input n');$('run-code').click();await waitFor(()=>$('run-status').textContent==='Waiting for input');rows()[0].click();assert.equal(document.querySelector('.runtime-panel').hidden,true);assert.equal(workers.size,0);
+    });
+  } finally {window.dispatchEvent(new window.Event('pagehide'));for(const worker of workers)await worker.terminate();view.destroy();dom.window.close();}
 });

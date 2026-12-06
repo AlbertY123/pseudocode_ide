@@ -1,5 +1,5 @@
-import { EditorState, Prec, Transaction } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, rectangularSelection, highlightSpecialChars, placeholder } from '@codemirror/view';
+import { EditorState, Prec, Transaction, StateEffect, StateField } from '@codemirror/state';
+import { EditorView, Decoration, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, rectangularSelection, highlightSpecialChars, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, toggleComment, undo, redo, undoDepth, redoDepth } from '@codemirror/commands';
 import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit, bracketMatching } from '@codemirror/language';
 import { autocompletion, completionKeymap, snippetCompletion, snippet, nextSnippetField, prevSnippetField, hasNextSnippetField, hasPrevSnippetField, closeBrackets, closeBracketsKeymap, startCompletion } from '@codemirror/autocomplete';
@@ -7,6 +7,8 @@ import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codem
 import { tags } from '@lezer/highlight';
 import { SYMBOLS, inLiteral, nextIndent, opensBlock, closesBlock, streamParser, keywords, initialDocument } from './language.js';
 import { WORKSPACE_KEY, loadWorkspace, currentFile, updateFile, addFile, removeFile, importFile } from './workspace.js';
+import {setupRunner} from './runner-ui.js';
+import {EXAMPLES} from './examples.js';
 
 const $ = (id) => document.getElementById(id);
 let workspace, storageAvailable = true;
@@ -44,9 +46,11 @@ const templates = {
   'if else': 'if ${condition} then\n\t${statement}\nelse\n\t${alternative}\nend if',
   for: 'for ${i} from ${1} to ${n}\n\t${statement}\nend for',
   while: 'while ${condition}\n\t${statement}\nend while',
-  define: 'define ${function_name}(${input}):\n\t${statement}\n\treturn ${result}'
+  define: 'define ${function_name}(${input}):\n\t${statement}\n\treturn ${result}',
+  'for each': 'for ${item} in ${items}\n\t${statement}\nend for',
+  graph: 'graph([["${A}", "${B}", ${1}]], false)'
 };
-const details = {if:'Decision','if else':'Two branches',for:'Counted loop',while:'Condition loop',define:'Function'};
+const details = {if:'Decision','if else':'Two branches',for:'Counted loop',while:'Condition loop',define:'Function','for each':'Iterate a collection',graph:'Weighted graph'};
 const snippetOptions = Object.entries(templates).map(([label,template]) => snippetCompletion(template, {label,type:'keyword',detail:details[label],boost:3}));
 function completions(context) {
   const line = context.state.doc.lineAt(context.pos);
@@ -55,7 +59,8 @@ function completions(context) {
   if (!word && !context.explicit) return null;
   const variables = new Set((context.state.doc.toString().match(/\b[a-zA-Z_]\w*\b/g) || []).filter(w => !keywords.has(w.toLowerCase())));
   return {from:word ? word.from : context.pos, options:[...snippetOptions,
-    ...['input','print','return','then','else','end if','end for','end while','from','to','and','or','not','true','false'].map(label => ({label,type:'keyword'})),
+    ...['input','print','return','then','else','end if','end for','end while','from','to','and','or','not','true','false','infinity','break','continue'].map(label => ({label,type:'keyword'})),
+    ...['prim','kruskal','bfs','dfs','dijkstra','bellmanFord','floydWarshall','transitiveClosure','pageRank','topologicalSort','vertices','edges','neighbours','weight','addVertex','addEdge','removeEdge','visit','selectEdge','trace','length','contains','append','list','queue','stack','push','pop','enqueue','dequeue','peek','set','add','remove','map','keys','sort','reverse','range','priorityQueue','min_priority_queue','extractMin','decreaseKey','isEmpty'].map(label=>({label,type:'function'})),
     ...[...variables].filter(w => w !== word?.text).slice(0,150).map(label => ({label,type:'variable',boost:-2}))], validFor:/^\w*$/};
 }
 
@@ -107,6 +112,8 @@ const palette = HighlightStyle.define([
   {tag:tags.string,color:'#658d79'}, {tag:tags.number,color:'#bb8655'}, {tag:tags.bool,color:'#b17c4c'},
   {tag:tags.operator,color:'#7b719c'}, {tag:tags.function(tags.variableName),color:'#56899c'}, {tag:tags.variableName,color:'#51515f'}
 ]);
+const traceLine=StateEffect.define();
+const traceDecoration=StateField.define({create:()=>Decoration.none,update(value,tr){if(tr.docChanged)value=Decoration.none;for(const effect of tr.effects)if(effect.is(traceLine))value=effect.value==null?Decoration.none:Decoration.set([Decoration.line({class:'cm-executingLine'}).range(tr.state.doc.line(effect.value).from)]);return value;},provide:field=>EditorView.decorations.from(field)});
 const theme = EditorView.theme({
   '&':{height:'100%',fontSize:'15px',color:'#51515f'},
   '.cm-scroller':{fontFamily:'"IBM Plex Mono", Consolas, monospace',lineHeight:'1.95',overflow:'auto'},
@@ -128,24 +135,31 @@ const theme = EditorView.theme({
 });
 $('loading').remove();
 function createEditorState(doc) { return EditorState.create({doc,extensions:[
-  lineNumbers(),highlightActiveLine(),highlightActiveLineGutter(),drawSelection(),highlightSpecialChars(),rectangularSelection(),history(),
+  lineNumbers(),highlightActiveLine(),highlightActiveLineGutter(),drawSelection(),highlightSpecialChars(),rectangularSelection(),history(),traceDecoration,
   StreamLanguage.define(streamParser),syntaxHighlighting(palette),indentUnit.of('    '),EditorState.tabSize.of(4),bracketMatching(),closeBrackets(),highlightSelectionMatches(),theme,
   placeholder('Type pseudocode here'),symbolInput,
   autocompletion({override:[completions],activateOnTyping:true,defaultKeymap:false,icons:false}),
   Prec.high(keymap.of([...completionKeymap,{key:'Tab',run:tab},{key:'Shift-Tab',run:v=>hasPrevSnippetField(v.state)?prevSnippetField(v):indentLess(v)},{key:'Enter',run:enter},{key:'Mod-s',run:()=>{save();toast('Saved on this device');return true;}},{key:'Mod-Shift-s',run:()=>{downloadFile();return true;}},{key:'Mod-o',run:()=>{$('file-picker').click();return true;}},{key:'Mod-Alt-n',run:()=>{newFile();return true;}},{key:'Mod-/',run:toggleComment},{key:'Ctrl-Space',run:startCompletion}])),
-  keymap.of([...closeBracketsKeymap,...defaultKeymap,...historyKeymap,...searchKeymap]),
+  keymap.of([{key:'F5',run:()=>{runner.run();return true;}},{key:'Shift-F5',run:()=>{runner.stop();return true;}},...closeBracketsKeymap,...defaultKeymap,...historyKeymap,...searchKeymap]),
   EditorView.contentAttributes.of({'aria-label':'Pseudocode editor',spellcheck:'false',autocapitalize:'off',autocorrect:'off','aria-describedby':'editor-help'}),
   EditorView.updateListener.of(update=>{if(update.docChanged) scheduleSave();updateStatus(update.state);})
 ]}); }
 const view = new EditorView({parent:$('editor'),state:createEditorState(currentFile(workspace).doc)});
 updateStatus(view.state);
+const runner=setupRunner({getSource:()=>{save();return {id:workspace.activeId,name:fileName(),code:view.state.doc.toString()};},showLine:(number,source,scroll=true)=>{
+  if(number!=null&&(source?.id!==workspace.activeId||source?.code!==view.state.doc.toString()))return;
+  const valid=number!=null&&number>=1&&number<=view.state.doc.lines?number:null;
+  const effects=[traceLine.of(valid)];if(valid&&scroll)effects.push(EditorView.scrollIntoView(view.state.doc.line(valid).from,{y:'center'}));view.dispatch({effects});
+}});
+for(const name of Object.keys(EXAMPLES)){const option=document.createElement('option');option.value=name;option.textContent=name;$('example-picker').append(option);}
+$('example-picker').addEventListener('change',event=>{const name=event.target.value;event.target.value='';if(!Object.hasOwn(EXAMPLES,name))return;stashEditor();importFile(workspace,name+'.pseudo',EXAMPLES[name]);showActiveFile();view.focus();});
 const help=document.createElement('span');help.id='editor-help';help.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';help.textContent='Tab indents. Control Space opens suggestions. Escape followed by Tab moves focus out of the editor.';document.body.append(help);
 $('document-title').addEventListener('input',()=>{currentFile(workspace).title=$('document-title').value;$('file-name').textContent=fileName();renderFiles();scheduleSave();});
 $('file-name').textContent = fileName();
 save();
 renderFiles();
 if(!storageAvailable) toast('Saved files could not be loaded. Existing data is unchanged; download any new work.');
-window.addEventListener('pagehide',()=>{save();clearTimeout(toastTimer);$('toast').classList.remove('visible');});
+window.addEventListener('pagehide',()=>{save();clearTimeout(toastTimer);runner.stop(false);$('toast').classList.remove('visible');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 function toggleGuide(open) {
   $('guide').hidden = !open; $('guide-toggle').setAttribute('aria-expanded',String(open)); document.querySelector('.workspace').classList.toggle('guide-hidden',!open); view.requestMeasure();
@@ -202,10 +216,12 @@ if(/Mac|iPhone|iPad/.test(navigator.platform))$('comment-key').textContent='⌘ 
 
 function stashEditor() {
   save();
+  view.dispatch({effects:traceLine.of(null)});
   editorStates.set(workspace.activeId,view.state);
   scrollPositions.set(workspace.activeId,{top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft});
 }
 function showActiveFile() {
+  runner.reset();
   const file=currentFile(workspace);
   $('document-title').value=file.title;
   view.setState(editorStates.get(file.id) || createEditorState(file.doc));

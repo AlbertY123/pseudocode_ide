@@ -17,7 +17,7 @@ export function inLiteral(text) {
 }
 
 export function opensBlock(text) {
-  return /^(if\b.*\bthen|else(?:\s+if\b.*\bthen)?|for\b.+|while\b.+|define\b.+|repeat|case\b.+)\s*(?:\/\/.*)?$/i.test(text.trim());
+  return /^(if\b.*(?:\bthen|:)|else(?:\s+if\b.*(?:\bthen|:)|:)?|for\b.+|while\b.+|(?:define|function)\b.+|repeat|case\b.+)\s*(?:\/\/.*)?$/i.test(text.trim());
 }
 export function closesBlock(text) {
   return /^(end\s*(?:if|for|while|function|case|repeat)\b|else\b|until\b)/i.test(text.trim());
@@ -42,7 +42,7 @@ end for
 print largest
 `;
 
-export const keywords = new Set('algorithm input print output read write if then else end for from to step while do define function return repeat until case of otherwise and or not mod div true false'.split(' '));
+export const keywords = new Set('algorithm input print output read write if then else end for each all in from to step while do define function return repeat until case of otherwise and or not is empty new mod div true false null infinity inf break continue'.split(' '));
 
 export const streamParser = {
   name: 'vcaa-pseudocode',
