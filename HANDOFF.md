@@ -95,6 +95,8 @@ The interpreter builds an AST and evaluates it directly; it does not use `eval`,
 
 ## Verification at handoff
 
+The runtime release is commit [`2071c61`](https://github.com/AlbertY123/pseudocode_ide/commit/2071c6186f93c7f925140ed80a9829a4a54d11c4). Its [Pages workflow](https://github.com/AlbertY123/pseudocode_ide/actions/runs/47627190171) completed successfully, including CI tests and build. The published HTML, app bundle, worker bundle and runtime stylesheet all returned HTTP 200 and matched the local build. This handoff's final documentation update follows that verified release; it changes no app assets. The repository contributor API listed only `AlbertY123`.
+
 The final local test run passed **42 tests, 0 failures**, followed by a successful production build. Coverage includes graph results and negative/disconnected/cyclic cases, custom algorithm execution, recursion, both block styles, textbook Dijkstra notation, worker input/output, Stop, source-line errors, trace navigation, file isolation, imports, migration and keyboard editing.
 
 An actual Edge browser run of **Prim — custom pseudocode** completed successfully. The graph rendered five vertices and seven edges; the selected MST had total weight **10**. The results panel displayed 251 recorded frames and variables. This visual check preceded the last syntax additions; those additions were verified by runtime/worker tests and a rebuild.
