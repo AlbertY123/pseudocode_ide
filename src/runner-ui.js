@@ -3,6 +3,7 @@ import { renderGraph, renderTable } from "./graph-view.js";
 export function setupRunner({
   getSource,
   showLine,
+  onGraphSetup = () => {},
   createWorker = () =>
     new Worker(new URL("./execution.worker.js", import.meta.url), {
       type: "module",
@@ -14,7 +15,7 @@ export function setupRunner({
   panel.setAttribute("aria-label", "Execution results");
   panel.innerHTML = `<div class="runtime-toolbar"><div role="tablist" aria-label="Execution views"><button id="console-tab" role="tab" aria-selected="true" aria-controls="console-view">Console</button><button id="trace-tab" role="tab" aria-selected="false" aria-controls="trace-view">Graph / trace</button></div><span id="run-status" role="status">Ready</span><button id="close-output" class="icon-button" aria-label="Hide results">×</button></div>
     <div id="console-view" role="tabpanel" aria-labelledby="console-tab"><div id="console-lines" role="log" aria-live="polite"></div><form id="console-input" hidden><label for="input-value" id="input-label">Input</label><input id="input-value" autocomplete="off" spellcheck="false"><button type="submit" class="button">Submit</button></form></div>
-    <div id="trace-view" role="tabpanel" aria-labelledby="trace-tab" hidden><div class="trace-controls"><button id="trace-first" title="First step">First</button><button id="trace-prev" title="Previous step">Previous</button><button id="trace-play">Play</button><button id="trace-next" title="Next step">Next</button><button id="trace-last" title="Last step">Last</button><input id="trace-slider" type="range" min="0" max="0" value="0" aria-label="Trace step"><span id="trace-counter">0 / 0</span></div><div id="trace-caption" role="status">Run code to generate a trace.</div><div class="trace-layout"><div class="graph-column"><div id="graph-view"></div><div class="graph-legend"><span>Green: selected / visited</span><span>Orange: current</span></div></div><div class="trace-data"><div id="algorithm-table"></div><h3>Variables</h3><div id="variables-table"></div></div></div></div>`;
+    <div id="trace-view" role="tabpanel" aria-labelledby="trace-tab" hidden><div class="trace-controls"><button id="trace-first" title="First step">First</button><button id="trace-prev" title="Previous step">Previous</button><button id="trace-play">Play</button><button id="trace-next" title="Next step">Next</button><button id="trace-last" title="Last step">Last</button><input id="trace-slider" type="range" min="0" max="0" value="0" aria-label="Trace step"><span id="trace-counter">0 / 0</span><select id="trace-speed" aria-label="Playback speed"><option value="1300">0.5×</option><option value="650" selected>1×</option><option value="325">2×</option><option value="130">5×</option></select></div><div id="trace-caption" role="status">Run code to generate a trace.</div><div class="trace-layout"><div class="graph-column"><div id="graph-view"></div><div class="graph-legend"><span>Green: selected / visited</span><span>Orange: current</span></div></div><div class="trace-data"><div id="algorithm-table"></div><h3>Variables</h3><div id="variables-table"></div></div></div></div><p id="trace-stale" role="status" hidden>Code changed. Run again to update these results.</p>`;
   document
     .querySelector(".editor-card")
     .insertBefore(panel, document.querySelector(".editor-status"));
@@ -25,6 +26,7 @@ export function setupRunner({
     playTimer = null,
     snapshot = null,
     inputWaiting = false;
+  let changed = false;
   const buttons = [
     "trace-first",
     "trace-prev",
@@ -39,6 +41,9 @@ export function setupRunner({
     $("trace-view").hidden = !isTrace;
     $("console-tab").setAttribute("aria-selected", String(!isTrace));
     $("trace-tab").setAttribute("aria-selected", String(isTrace));
+    $("console-tab").tabIndex = isTrace ? -1 : 0;
+    $("trace-tab").tabIndex = isTrace ? 0 : -1;
+    if (!isTrace) pause();
   }
   function append(text, type = "output", at) {
     const row = document.createElement(at ? "button" : "div");
@@ -80,7 +85,7 @@ export function setupRunner({
     renderGraph($("graph-view"), frame);
     renderTable($("algorithm-table"), frame?.columns, frame?.rows);
     renderTable($("variables-table"), ["Variable", "Value"], frame?.variables);
-    if (frame) showLine(frame.line, snapshot);
+    if (frame && !changed) showLine(frame.line, snapshot);
   }
   function stop(notify = true) {
     if (worker) {
@@ -100,6 +105,8 @@ export function setupRunner({
     stop(false);
     frames = [];
     snapshot = null;
+    changed = false;
+    $("trace-stale").hidden = true;
     panel.hidden = true;
     $("console-lines").replaceChildren();
     showFrame(0);
@@ -127,6 +134,13 @@ export function setupRunner({
           : "Finished.",
         "system",
       );
+      if (data.definitionsOnly) {
+        const button = document.createElement("button");
+        button.className = "button console-graph-action";
+        button.textContent = "Supply a graph…";
+        button.addEventListener("click", onGraphSetup);
+        $("console-lines").append(button);
+      }
       if (frames.some((f) => f.graph)) switchTab("trace");
     }
     if (data.truncated)
@@ -136,8 +150,11 @@ export function setupRunner({
       );
   }
   function run() {
+    if (worker) return;
     stop(false);
     snapshot = getSource();
+    changed = false;
+    $("trace-stale").hidden = true;
     panel.hidden = false;
     frames = [];
     showFrame(0);
@@ -188,6 +205,22 @@ export function setupRunner({
   });
   $("console-tab").addEventListener("click", () => switchTab("console"));
   $("trace-tab").addEventListener("click", () => switchTab("trace"));
+  for (const id of ["console-tab", "trace-tab"])
+    $(id).addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+        return;
+      event.preventDefault();
+      const next =
+        event.key === "Home"
+          ? "console"
+          : event.key === "End"
+            ? "trace"
+            : id === "console-tab"
+              ? "trace"
+              : "console";
+      switchTab(next);
+      $(next + "-tab").focus();
+    });
   $("console-input").addEventListener("submit", (event) => {
     event.preventDefault();
     if (!worker || !inputWaiting) return;
@@ -218,26 +251,62 @@ export function setupRunner({
     pause();
     showFrame(Number($("trace-slider").value));
   });
+  function play() {
+    if (!frames.length) return;
+    if (position === frames.length - 1) showFrame(0);
+    $("trace-play").textContent = "Pause";
+    playTimer = setInterval(
+      () => {
+        showFrame(position + 1);
+        if (position >= frames.length - 1) pause();
+      },
+      Number($("trace-speed").value),
+    );
+  }
   $("trace-play").addEventListener("click", () => {
     if (playTimer) {
       pause();
       return;
     }
-    if (!frames.length) return;
-    if (position === frames.length - 1) showFrame(0);
-    $("trace-play").textContent = "Pause";
-    playTimer = setInterval(() => {
-      showFrame(position + 1);
-      if (position >= frames.length - 1) pause();
-    }, 650);
+    play();
   });
+  $("trace-speed").addEventListener("change", () => {
+    if (playTimer) {
+      pause();
+      play();
+    }
+  });
+  const keyboard = (event) => {
+    if (
+      event.defaultPrevented ||
+      event.key !== "F5" ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    event.preventDefault();
+    if (event.shiftKey) stop();
+    else if (!worker) run();
+  };
+  document.addEventListener("keydown", keyboard);
   showFrame(0);
   return {
     run,
     stop,
     reset,
+    sourceChanged: () => {
+      if (snapshot) {
+        changed = true;
+        pause();
+        $("trace-stale").hidden = false;
+        showLine(null);
+      }
+    },
     destroy: () => {
       stop(false);
+      document.removeEventListener("keydown", keyboard);
       panel.remove();
     },
   };

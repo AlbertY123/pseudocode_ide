@@ -3,6 +3,60 @@ const weighted =
 const directed =
   'G ← graph([["A", "B", 4], ["A", "C", 2], ["B", "D", 5], ["C", "B", 1], ["C", "D", 8], ["D", "E", 2]], true)';
 export const EXAMPLES = {
+  "Prim — textbook notation": `${weighted}
+
+define Prims(G):
+    mst ← new Graph
+    current_node ← random_node(G)
+    mst.add(current_node)
+    edges ← []
+    while node_count(G) ≠ node_count(mst):
+        for neighbour of current_node:
+            edges.add(edge(neighbour, current_node))
+        minEdge ← lightest edge in edges with exactly one endpoint in mst
+        current_node ← node in minEdge not in mst
+        mst.add(minEdge)
+        mst.add(current_node)
+    return mst
+
+tree ← Prims(G)
+total ← 0
+for (u, v, w) in tree.edges:
+    total ← total + w
+print "MST weight:", total`,
+  "Records and procedures": `procedure awardPoint(byref player):
+    player.score ← player.score + 1
+
+student ← {name: "Alex", score: 0}
+call awardPoint(student)
+print student.name, student.score
+
+cost ← matrix(3, 3, 0)
+for row from 1 to 3:
+    for column from 1 to 3:
+        cost[row, column] ← row * column
+print cost`,
+  "Recursive merge sort": `define mergeSort(values):
+    if length(values) <= 1:
+        return values
+    middle ← length(values) div 2
+    left, right ← [], []
+    for i from 1 to length(values):
+        if i <= middle:
+            append(left, values[i])
+        else:
+            append(right, values[i])
+    left ← mergeSort(left)
+    right ← mergeSort(right)
+    merged ← []
+    while left is not empty and right is not empty:
+        if left[1] <= right[1]:
+            append(merged, dequeue(left))
+        else:
+            append(merged, dequeue(right))
+    return merged + left + right
+
+print mergeSort([8, 2, 5, 2, -1, 0])`,
   "Input and loops": `input n
 total ← 0
 for i from 1 to n

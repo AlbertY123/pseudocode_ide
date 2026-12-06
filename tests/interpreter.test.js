@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { runProgram, parseProgram } from "../src/interpreter.js";
 import { initialDocument } from "../src/language.js";
 import { EXAMPLES } from "../src/examples.js";
+import { graphFromText, graphProgram } from "../src/graph-setup.js";
 async function run(code, options = {}) {
   const output = [];
   const result = await runProgram(code, {
@@ -11,6 +12,77 @@ async function run(code, options = {}) {
   });
   return { ...result, output };
 }
+
+test("user-written functions execute with a supplied graph and multiline expressions", async () => {
+  const ownCode = `define totalEdgeWeight(network):
+    total ← 0
+    for item in edges(network):
+        total ← total + item[3]
+        selectEdge(network, item[1], item[2])
+    return total
+`;
+  const graph = graphFromText("A B 4\nB C -2\nC A 0", "Isolated", true);
+  const setup = graphProgram(graph, {
+    variable: "network",
+    algorithm: "custom",
+    functionName: "totalEdgeWeight",
+    args: "network",
+  });
+  const result = await run(ownCode + "\n" + setup);
+  assert.deepEqual(result.output, ["2"]);
+  assert.equal(result.frames.at(-1).selected.length, 3);
+  assert.equal(result.frames.at(-1).graph.vertices.length, 4);
+});
+
+test("multiline collections and calls allow comments and trailing commas", async () => {
+  const result = await run(`values ← [
+    1, // first
+    2,
+    3,
+]
+d ← {
+    "total": sum(
+        values,
+    ),
+}
+print d["total"]`);
+  assert.deepEqual(result.output, ["6"]);
+  assert.equal(result.frames.at(-1).line, 11);
+  assert.throws(
+    () => parseProgram("x ← [\n  1,\n  2"),
+    (error) => error.line === 1 && /Unclosed/.test(error.message),
+  );
+  assert.throws(
+    () => parseProgram("x ← [\n  1)\n]"),
+    (error) => error.line === 2 && /Unmatched/.test(error.message),
+  );
+});
+
+test("quoted punctuation and keywords remain ordinary string data", async () => {
+  const result = await run(
+    'print "("\nprint ["]", "(", "and", "="]\nd ← {"}": 2}\nprint d["}"]\nx ← "else"\nprint x',
+  );
+  assert.deepEqual(result.output, ["(", "[], (, and, =]", "2", "else"]);
+});
+
+test("graph annotations stay with their own graph and priority queue contents are inspectable", async () => {
+  const result = await run(
+    'G ← graph([["A", "B"]])\nvisit(G, "A")\nselectEdge(G, "A", "B")\nH ← graph([["X", "Y"]])\nvisit(H, "X")\nvisit(G, "B")\nq ← priorityQueue()\nenqueue(q, "B", 4)\nenqueue(q, "A", 1)\nprint q',
+  );
+  assert.deepEqual(
+    result.frames.find((frame) => frame.label === "Visit X").visited,
+    ["X"],
+  );
+  assert.deepEqual(
+    result.frames.find((frame) => frame.label === "Visit B").visited,
+    ["A", "B"],
+  );
+  assert.equal(
+    result.frames.find((frame) => frame.label === "Visit B").selected.length,
+    1,
+  );
+  assert.deepEqual(result.output, ["PriorityQueue([A: 1, B: 4])"]);
+});
 test("the existing editor example runs unchanged", async () =>
   assert.deepEqual((await run(initialDocument)).output, ["24"]));
 test("arithmetic, booleans, strings, comments, and unicode operators", async () => {

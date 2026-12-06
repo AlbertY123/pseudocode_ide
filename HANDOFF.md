@@ -2,6 +2,8 @@
 
 Updated 6 December 2026. Read this alongside [README.md](README.md) and [LANGUAGE.md](LANGUAGE.md).
 
+The interpreter supports textbook Prim and Dijkstra notation, recursive functions, BYREF procedures, records, matrices, set algebra and tuple assignment. The graph dialog can supply data to a user-written function. **62 automated tests pass**. See the verification notes below for browser coverage.
+
 ## User intent and constraints
 
 Build a small, useful pseudocode IDE for VCE study. The user wants a restrained interface, syntax colouring, suggestions, keyboard indentation, multiple files, `.pseudo` imports, execution, and graph tracing. “Graphs” means **VCE Algorithmics graph algorithms, especially Prim**, not mathematical function plots.
@@ -23,7 +25,7 @@ Do not overwrite the user's saved algorithms to demonstrate a feature. Opening a
 - Git identity: `Albert Yao <66402324+AlbertY123@users.noreply.github.com>`
 - GitHub CLI is authenticated as `AlbertY123` using the system credential store. Do not print or copy tokens.
 
-The local server was left running in command session `89001`. Session IDs are conversation-specific; on handoff, check whether port 4173 is serving before starting another server. It serves `dist/` with `Cache-Control: no-cache`. There is no build watcher: rebuild and refresh after source edits.
+The local server was restarted for the continuation (session `9846`). Session IDs are conversation-specific; on handoff, check whether port 4173 is serving before starting another server. It serves `dist/` with `Cache-Control: no-cache`. There is no build watcher: rebuild and refresh after source edits.
 
 Windows tool locations, if not already on PATH:
 
@@ -53,7 +55,13 @@ Graph algorithms with built-in trace tables:
 - Dijkstra, Bellman–Ford and Floyd–Warshall shortest paths.
 - Transitive closure, PageRank and topological sort.
 
-There are 15 runnable examples, including full editable Prim, BFS and Dijkstra implementations using normal pseudocode statements. These demonstrate writing an algorithm rather than only invoking a prebuilt function. `visit`, `selectEdge` and `trace` annotate custom graph execution.
+There are 18 runnable examples, including full editable Prim, BFS, Dijkstra and merge-sort implementations using normal pseudocode statements. These demonstrate writing an algorithm rather than only invoking a prebuilt function. `visit`, `selectEdge` and `trace` annotate custom graph execution.
+
+**New graph…** accepts weighted edges, isolated vertices, direction, start vertex and algorithm, with a live SVG preview. It can create a separate file or append graph setup and a call to the current file. User-defined functions from the current file appear in the algorithm selector with editable arguments. Definition-only runs offer **Supply a graph…**. Generated code stays editable and is tested through the same interpreter as user code.
+
+Multiline lists/maps/calls and trailing commas are supported. Quoted punctuation is no longer confused with syntax. Trace playback has speed control and accessible tab navigation; F5/Shift+F5 also work outside the editor. Editing code marks results stale and pauses playback. Graph annotations are isolated by graph identity and priority-queue contents are visible in watches.
+
+The interpreter now parses explicit English edge operations (`lightest edge in candidates with exactly one endpoint in mst`, `node in chosen not in mst`) into calls over the actual runtime data. It does not detect an algorithm name and substitute an implementation. Function scopes retain their first graph argument as the context for implicit edge/neighbour/weight operations, so constructing a separate MST does not change the input graph. BYREF parameters use resolved references to caller storage; simultaneous assignment resolves all destinations before writing. `tests/textbook.test.js` is the main compatibility regression suite.
 
 The results panel contains Console and Graph / trace views. Trace navigation supports first/previous/next/last, playback and a slider. Each frame shows a source line, variable values, a graph, and algorithm tables when available. Source highlighting is cleared on edits and guarded against a different file or changed source. Trace navigation replays recorded execution; it is not a paused live debugger.
 
@@ -69,6 +77,7 @@ The results panel contains Console and Graph / trace views. Trace navigation sup
 | `src/execution.worker.js` | Worker protocol: `run` / `input` inbound; `output` / `input` / `done` / `error` outbound. |
 | `src/runner-ui.js` | Worker lifecycle, console, input form, errors, trace navigation and playback. |
 | `src/graph-view.js` | SVG graph rendering and trace/variable tables. Uses text nodes for user content. |
+| `src/graph-setup.js` | Edge-list parsing, graph program generation, preview dialog and user-function argument setup. Pure helpers are tested independently. |
 | `src/examples.js` | The runnable examples; tests execute every example. |
 | `dist/index.html`, `dist/style.css`, `dist/runtime.css` | Static shell and styles. These are hand-edited source assets, not generated from another directory. |
 | `dist/app.js`, `dist/execution.worker.js` | Generated esbuild bundles. Rebuild; do not edit them directly. They are tracked in Git. |
@@ -84,7 +93,7 @@ The interpreter builds an AST and evaluates it directly; it does not use `eval`,
 - Lists/strings are indexed from **1**. Appending by assigning the next list position is allowed; other invalid indices produce errors.
 - Identifiers are case-sensitive. Keywords/built-in names are case-insensitive.
 - `^` associates right; unary minus binds so `-2^2` evaluates to `-4`.
-- Counted loops include both endpoints. Descending loops require a negative step.
+- Counted loops include both endpoints. Descending loops use a negative step; `DOWNTO` defaults to −1.
 - Functions have local assignments/parameters, can read outer values, and pass collections by reference. A file containing only definitions reports that a call is needed; it does not guess arguments.
 - Graph labels are strings; numeric labels are converted. Undirected graphs store one edge per pair; re-adding an edge updates its weight. Isolated vertices are supported.
 - Algorithm ties are deterministic by label/edge order. Priority queues preserve insertion order on equal priorities.
@@ -95,13 +104,13 @@ The interpreter builds an AST and evaluates it directly; it does not use `eval`,
 
 ## Verification at handoff
 
-The runtime release is commit [`2071c61`](https://github.com/AlbertY123/pseudocode_ide/commit/2071c6186f93c7f925140ed80a9829a4a54d11c4). Its [Pages workflow](https://github.com/AlbertY123/pseudocode_ide/actions/runs/47627190171) completed successfully, including CI tests and build. The published HTML, app bundle, worker bundle and runtime stylesheet all returned HTTP 200 and matched the local build. This handoff's final documentation update follows that verified release; it changes no app assets. The repository contributor API listed only `AlbertY123`.
+The earlier runtime release was commit [`2071c61`](https://github.com/AlbertY123/pseudocode_ide/commit/2071c6186f93c7f925140ed80a9829a4a54d11c4), with a [successful Pages workflow](https://github.com/AlbertY123/pseudocode_ide/actions/runs/47627190171). This revision expands that implementation. For the current deployment, check the Pages workflow matching `git rev-parse HEAD`; the release procedure below includes asset verification.
 
-The final local test run passed **42 tests, 0 failures**, followed by a successful production build. Coverage includes graph results and negative/disconnected/cyclic cases, custom algorithm execution, recursion, both block styles, textbook Dijkstra notation, worker input/output, Stop, source-line errors, trace navigation, file isolation, imports, migration and keyboard editing.
+The suite now contains **62 passing tests**, covering graph results and negative/disconnected/cyclic cases, custom algorithm execution, recursion, both block styles, textbook Prim/Dijkstra notation, worker input/output, Stop, source-line errors, trace navigation, file isolation, imports, migration, graph setup, records, procedures, tuple operations, sets and keyboard editing. BYREF addresses are evaluated once and resolve the caller's binding; ordinary function assignments stay local. Run the suite and build when changing these semantics.
 
 An actual Edge browser run of **Prim — custom pseudocode** completed successfully. The graph rendered five vertices and seven edges; the selected MST had total weight **10**. The results panel displayed 251 recorded frames and variables. This visual check preceded the last syntax additions; those additions were verified by runtime/worker tests and a rebuild.
 
-A later browser recheck was blocked by the Edge window being minimized: the native input tool reported `window is minimized` / `failed to activate captured window`. No data was modified during those failed actions. If browser verification is needed, use a newly observed, available window/tab. Do not reuse stale accessibility indices or infer a successful click from an attempted call.
+The final local build was checked in Edge using a new file named **Custom graph check**, preserving the user's existing files. A typed `edgeTotal(network)` function was detected by **New graph…**. Entering `A B 4` and `B C 3`, appending the generated graph and call, and pressing F5 produced output **7**, a three-vertex graph and 13 trace frames. The dialog footer stays visible in an 800×728 browser window. The same flow is also covered by worker-backed app tests.
 
 ## Deployment and continuation
 
@@ -125,13 +134,13 @@ For the next change, read the relevant module and existing tests first. Add mean
 
 ## Known boundaries and potential follow-ups
 
-- This is a defined executable dialect. English steps such as “choose the lightest edge with exactly one endpoint in the tree” must be expressed using loops/conditions or a supported helper. Do not promise that any textbook's prose runs unchanged.
+- This is a defined executable dialect with selected English graph expressions documented in `LANGUAGE.md`. Unsupported prose must be expressed using executable statements. Do not promise that any textbook's prose runs unchanged.
 - Only the active file executes. There are no cross-file module imports, breakpoints, live stepping, graph drawing tools, or interactive vertex dragging.
-- Graphs are entered through code/examples. Rendering uses a circular layout, supports directed arrows and self-loops, and shows one active graph at a time. Parallel edges are not supported.
+- Graphs are entered through code/examples or the graph setup dialog. Rendering uses a circular layout, supports directed arrows and self-loops, and shows one active graph at a time. Parallel edges are not supported.
 - Limits: 40 vertices, 400 edges, 250,000 interpreter operations, 10 seconds excluding input waits, recursion depth 100, 10,000 collection entries, and 1,000 output lines / 200,000 output characters.
 - The first 2,000 frames are retained. Execution continues after the trace cap, and the UI reports that the trace is capped. Large custom algorithms may therefore have a partial replay even when their output completes.
 - No server synchronization or cloud backup exists. Preserve the v1 backup and validated v2 storage behaviour when editing persistence.
-- Browser visual QA of the final deployed revision remains a useful next check when the browser is available. The local tests and production build are the completed verification recorded here.
+- Local browser execution, automated tests and a production build are verified above. Deployment verification must check the workflow for the actual published commit and compare its served assets.
 
 ## References
 

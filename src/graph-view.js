@@ -1,5 +1,6 @@
 import { displayValue } from "./interpreter.js";
 const NS = "http://www.w3.org/2000/svg";
+let renderId = 0;
 function svgElement(tag, attrs = {}, text) {
   const el = document.createElementNS(NS, tag);
   for (const [key, value] of Object.entries(attrs))
@@ -23,6 +24,7 @@ export function renderGraph(container, frame) {
       role: "img",
       "aria-label": `${graph.directed ? "Directed" : "Undirected"} graph with ${graph.vertices.length} vertices and ${graph.edges.length} edges`,
     });
+  const markerPrefix = `edge-${++renderId}-`;
   const defs = svgElement("defs");
   for (const [name, color] of Object.entries({
     normal: "#aaa3b3",
@@ -30,7 +32,7 @@ export function renderGraph(container, frame) {
     active: "#ce7c24",
   })) {
     const marker = svgElement("marker", {
-      id: `edge-${name}`,
+      id: `${markerPrefix}${name}`,
       viewBox: "0 0 10 10",
       refX: 8,
       refY: 5,
@@ -62,11 +64,12 @@ export function renderGraph(container, frame) {
     const a = positions.get(e.u),
       b = positions.get(e.v);
     if (!a || !b) continue;
-    const status = selected.has(e.id)
-      ? "selected"
-      : frame.currentEdge === e.id
+    const status =
+      frame.currentEdge === e.id
         ? "active"
-        : "normal";
+        : selected.has(e.id)
+          ? "selected"
+          : "normal";
     const color = { normal: "#aaa3b3", selected: "#21866b", active: "#ce7c24" }[
       status
     ];
@@ -103,7 +106,9 @@ export function renderGraph(container, frame) {
       fill: "none",
       stroke: color,
       "stroke-width": status === "normal" ? 1.6 : 3,
-      ...(graph.directed ? { "marker-end": `url(#edge-${status})` } : {}),
+      ...(graph.directed
+        ? { "marker-end": `url(#${markerPrefix}${status})` }
+        : {}),
     });
     path.append(
       svgElement(

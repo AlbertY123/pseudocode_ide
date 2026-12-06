@@ -12,10 +12,28 @@ Development context and continuation notes are in [HANDOFF.md](HANDOFF.md).
 - Automatic browser-local saving, file naming, copying, and downloads.
 - Find and replace, undo/redo, and keyboard shortcuts for opening and saving files.
 - Run pseudocode in a background worker with console input/output, source-line errors, and Stop.
+- Textbook syntax includes procedures and BYREF parameters, records, matrices, sets, tuple assignment, destructured edge loops and common English graph-selection expressions.
 - Step forward/backward through execution, with variable watches and graph visualisation.
+- Set up your own directed or undirected graph with a live preview, then generate editable pseudocode or call a function from your current file.
 - Trace BFS, DFS, Prim, Dijkstra, Bellman–Ford, Floyd–Warshall, transitive closure, PageRank, Kruskal, and topological sort. Editable examples include custom Prim, BFS, and Dijkstra implementations.
 
 Quotes and comments are left unchanged by symbol conversion. **Run** executes the active file; **Graph / trace** displays recorded steps. See the [executable language reference](LANGUAGE.md) for supported syntax, graph operations, collections, and limits. Graph helpers are editor extensions; arbitrary English descriptions are not executable.
+
+## Write and run your own code
+
+Create a file with **+**, type or paste pseudocode, and press **Run** / **F5**. For example:
+
+```text
+input n
+total ← 0
+for i from 1 to n:
+    total ← total + i
+print total
+```
+
+Enter `5` in the console to get `15`. Function definitions need a call such as `print factorial(5)`. For a graph function, choose **New graph…**, enter edges, select your function under **Your functions**, check its arguments, and use **Add to current file**. This appends the graph and call without replacing your algorithm. Then press **Run**. Graph setup can also create a separate file using any built-in algorithm.
+
+Use **Graph / trace** to inspect variables and graph changes, navigate recorded steps, or play them at 0.5×–5× speed. Changing the code marks the displayed results as out of date until the next run. **Shift+F5** stops execution.
 
 ## Run locally
 

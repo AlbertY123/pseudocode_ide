@@ -9,6 +9,7 @@ import { SYMBOLS, inLiteral, nextIndent, opensBlock, closesBlock, streamParser, 
 import { WORKSPACE_KEY, loadWorkspace, currentFile, updateFile, addFile, removeFile, importFile } from './workspace.js';
 import {setupRunner} from './runner-ui.js';
 import {EXAMPLES} from './examples.js';
+import {setupGraphBuilder} from './graph-setup.js';
 
 const $ = (id) => document.getElementById(id);
 let workspace, storageAvailable = true;
@@ -47,10 +48,11 @@ const templates = {
   for: 'for ${i} from ${1} to ${n}\n\t${statement}\nend for',
   while: 'while ${condition}\n\t${statement}\nend while',
   define: 'define ${function_name}(${input}):\n\t${statement}\n\treturn ${result}',
+  procedure: 'procedure ${name}(byref ${value}):\n\t${statement}',
   'for each': 'for ${item} in ${items}\n\t${statement}\nend for',
   graph: 'graph([["${A}", "${B}", ${1}]], false)'
 };
-const details = {if:'Decision','if else':'Two branches',for:'Counted loop',while:'Condition loop',define:'Function','for each':'Iterate a collection',graph:'Weighted graph'};
+const details = {if:'Decision','if else':'Two branches',for:'Counted loop',while:'Condition loop',define:'Function',procedure:'Procedure with a reference parameter','for each':'Iterate a collection',graph:'Weighted graph'};
 const snippetOptions = Object.entries(templates).map(([label,template]) => snippetCompletion(template, {label,type:'keyword',detail:details[label],boost:3}));
 function completions(context) {
   const line = context.state.doc.lineAt(context.pos);
@@ -60,7 +62,7 @@ function completions(context) {
   const variables = new Set((context.state.doc.toString().match(/\b[a-zA-Z_]\w*\b/g) || []).filter(w => !keywords.has(w.toLowerCase())));
   return {from:word ? word.from : context.pos, options:[...snippetOptions,
     ...['input','print','return','then','else','end if','end for','end while','from','to','and','or','not','true','false','infinity','break','continue'].map(label => ({label,type:'keyword'})),
-    ...['prim','kruskal','bfs','dfs','dijkstra','bellmanFord','floydWarshall','transitiveClosure','pageRank','topologicalSort','vertices','edges','neighbours','weight','addVertex','addEdge','removeEdge','visit','selectEdge','trace','length','contains','append','list','queue','stack','push','pop','enqueue','dequeue','peek','set','add','remove','map','keys','sort','reverse','range','priorityQueue','min_priority_queue','extractMin','decreaseKey','isEmpty'].map(label=>({label,type:'function'})),
+    ...['prim','kruskal','bfs','dfs','dijkstra','bellmanFord','floydWarshall','transitiveClosure','pageRank','topologicalSort','vertices','edges','neighbours','weight','addVertex','addEdge','removeEdge','visit','selectEdge','trace','length','contains','append','list','array','matrix','record','queue','stack','push','pop','enqueue','dequeue','peek','set','add','remove','map','keys','sort','reverse','range','priorityQueue','min_priority_queue','extractMin','decreaseKey','isEmpty','edge','random_node','node_count','lightestEdge','outsideEndpoint'].map(label=>({label,type:'function'})),
     ...[...variables].filter(w => w !== word?.text).slice(0,150).map(label => ({label,type:'variable',boost:-2}))], validFor:/^\w*$/};
 }
 
@@ -69,9 +71,9 @@ function enter(view) {
   let before = state.doc.sliceString(line.from,selection.from), after = state.doc.sliceString(selection.to,state.doc.lineAt(selection.to).to);
   let from = selection.from, insert;
   // A closing keyword aligns with its opening block when Enter is pressed.
-  if (closesBlock(before) && /^\s*(end\s*(if|for|while)|else|until)\b/i.test(before)) {
-    const kind = /^\s*(?:end\s*)?(if|for|while|else|until)/i.exec(before)?.[1]?.toLowerCase();
-    const opening = kind === 'else' ? 'if' : kind === 'until' ? 'repeat' : kind;
+  if (closesBlock(before) && /^\s*(end\s*(if|for|while|function|procedure|define)|else|elseif|elif|until)\b/i.test(before)) {
+    const kind = /^\s*(?:end\s*)?(if|for|while|elseif|else|elif|until|function|procedure|define)/i.exec(before)?.[1]?.toLowerCase();
+    const opening = ['else','elseif','elif'].includes(kind) ? 'if' : kind === 'until' ? 'repeat' : ['function','procedure','define'].includes(kind) ? '(?:define|function|procedure)' : kind;
     let depth = 0;
     for(let n=line.number-1;n>=1;n--) {
       const candidate=state.doc.line(n).text;
@@ -119,7 +121,7 @@ const theme = EditorView.theme({
   '.cm-scroller':{fontFamily:'"IBM Plex Mono", Consolas, monospace',lineHeight:'1.95',overflow:'auto'},
   '.cm-content':{padding:'16px 0 90px',caretColor:'#7959bf',minHeight:'100%'},
   '.cm-line':{padding:'0 28px 0 15px'},
-  '.cm-gutters':{background:'#fbfbfc',color:'#9b98a5',border:'none',padding:'16px 0 90px',minWidth:'52px'},
+  '.cm-gutters':{background:'#fbfbfc',color:'#9b98a5',border:'none',minWidth:'52px'},
   '.cm-gutterElement':{padding:'0 15px 0 15px!important'},
   '.cm-activeLine':{background:'#f8f6fd'}, '.cm-activeLineGutter':{background:'#f8f6fd',color:'#8e7ab8'},
   '&.cm-focused':{outline:'none'}, '.cm-cursor':{borderLeftColor:'#8060bd',borderLeftWidth:'2px'},
@@ -142,15 +144,16 @@ function createEditorState(doc) { return EditorState.create({doc,extensions:[
   Prec.high(keymap.of([...completionKeymap,{key:'Tab',run:tab},{key:'Shift-Tab',run:v=>hasPrevSnippetField(v.state)?prevSnippetField(v):indentLess(v)},{key:'Enter',run:enter},{key:'Mod-s',run:()=>{save();toast('Saved on this device');return true;}},{key:'Mod-Shift-s',run:()=>{downloadFile();return true;}},{key:'Mod-o',run:()=>{$('file-picker').click();return true;}},{key:'Mod-Alt-n',run:()=>{newFile();return true;}},{key:'Mod-/',run:toggleComment},{key:'Ctrl-Space',run:startCompletion}])),
   keymap.of([{key:'F5',run:()=>{runner.run();return true;}},{key:'Shift-F5',run:()=>{runner.stop();return true;}},...closeBracketsKeymap,...defaultKeymap,...historyKeymap,...searchKeymap]),
   EditorView.contentAttributes.of({'aria-label':'Pseudocode editor',spellcheck:'false',autocapitalize:'off',autocorrect:'off','aria-describedby':'editor-help'}),
-  EditorView.updateListener.of(update=>{if(update.docChanged) scheduleSave();updateStatus(update.state);})
+  EditorView.updateListener.of(update=>{if(update.docChanged) {scheduleSave();runner.sourceChanged();}updateStatus(update.state);})
 ]}); }
 const view = new EditorView({parent:$('editor'),state:createEditorState(currentFile(workspace).doc)});
 updateStatus(view.state);
-const runner=setupRunner({getSource:()=>{save();return {id:workspace.activeId,name:fileName(),code:view.state.doc.toString()};},showLine:(number,source,scroll=true)=>{
+const runner=setupRunner({onGraphSetup:()=>graphBuilder.open(),getSource:()=>{save();return {id:workspace.activeId,name:fileName(),code:view.state.doc.toString()};},showLine:(number,source,scroll=true)=>{
   if(number!=null&&(source?.id!==workspace.activeId||source?.code!==view.state.doc.toString()))return;
   const valid=number!=null&&number>=1&&number<=view.state.doc.lines?number:null;
   const effects=[traceLine.of(valid)];if(valid&&scroll)effects.push(EditorView.scrollIntoView(view.state.doc.line(valid).from,{y:'center'}));view.dispatch({effects});
 }});
+const graphBuilder=setupGraphBuilder({getCode:()=>view.state.doc.toString(),createFile:(name,code)=>{stashEditor();importFile(workspace,name+'.pseudo',code);showActiveFile();view.focus();},appendCode:code=>{const end=view.state.doc.length;view.dispatch({changes:{from:end,insert:(end?'\n\n':'')+code},selection:{anchor:end+(end?2:0)},scrollIntoView:true,userEvent:'input'});save();view.focus();}});
 for(const name of Object.keys(EXAMPLES)){const option=document.createElement('option');option.value=name;option.textContent=name;$('example-picker').append(option);}
 $('example-picker').addEventListener('change',event=>{const name=event.target.value;event.target.value='';if(!Object.hasOwn(EXAMPLES,name))return;stashEditor();importFile(workspace,name+'.pseudo',EXAMPLES[name]);showActiveFile();view.focus();});
 const help=document.createElement('span');help.id='editor-help';help.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';help.textContent='Tab indents. Control Space opens suggestions. Escape followed by Tab moves focus out of the editor.';document.body.append(help);

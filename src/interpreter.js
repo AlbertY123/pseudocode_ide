@@ -65,7 +65,18 @@ function tokens(text, line) {
       const value = word[0],
         lower = value.toLowerCase();
       out.push(
-        ["and", "or", "not", "mod", "div", "in"].includes(lower)
+        [
+          "and",
+          "or",
+          "xor",
+          "not",
+          "mod",
+          "div",
+          "in",
+          "union",
+          "intersection",
+          "difference",
+        ].includes(lower)
           ? { type: "op", value: lower }
           : { type: "name", value },
       );
@@ -82,6 +93,27 @@ function tokens(text, line) {
     }
     if (c === "∞") {
       out.push({ type: "value", value: Infinity });
+      i++;
+      continue;
+    }
+    if ("∈∉∪∩∧∨¬".includes(c)) {
+      out.push({
+        type: "op",
+        value: {
+          "∈": "in",
+          "∉": "notin",
+          "∪": "union",
+          "∩": "intersection",
+          "∧": "and",
+          "∨": "or",
+          "¬": "not",
+        }[c],
+      });
+      i++;
+      continue;
+    }
+    if (c === "∅") {
+      out.push({ type: "name", value: "emptyset" });
       i++;
       continue;
     }
@@ -112,6 +144,7 @@ function tokens(text, line) {
 const precedence = {
   or: 1,
   and: 2,
+  xor: 2,
   "=": 3,
   "!=": 3,
   "<": 3,
@@ -119,6 +152,10 @@ const precedence = {
   "<=": 3,
   ">=": 3,
   in: 3,
+  notin: 3,
+  union: 4,
+  intersection: 4,
+  difference: 4,
   "+": 4,
   "-": 4,
   "*": 5,
@@ -136,7 +173,9 @@ class ExpressionParser {
     this.depth = 0;
   }
   peek() {
-    return this.ts[this.i]?.value;
+    const token = this.ts[this.i];
+    // Quoted punctuation is data, never a delimiter or an operator.
+    return token?.type === "value" ? undefined : token?.value;
   }
   take(value) {
     if (this.peek() === value) {
@@ -176,30 +215,37 @@ class ExpressionParser {
     } else if (token.type === "name")
       left = { kind: "name", name: token.value };
     else if (token.value === "(") {
-      left = this.expression();
-      this.expect(")");
+      const items = this.list(")");
+      left = items.length === 1 ? items[0] : { kind: "list", items };
     } else if (token.value === "[") {
       left = { kind: "list", items: this.list("]") };
     } else if (token.value === "{") {
-      const entries = [];
-      if (!this.take("}"))
-        do {
-          const key = this.ts[this.i++];
-          if (!key || !["name", "value"].includes(key.type))
-            fail("Expected a dictionary key", this.line);
-          this.expect(":");
-          entries.push([String(key.value), this.expression()]);
-          if (this.take("}")) break;
-          this.expect(",");
-        } while (true);
-      left = { kind: "map", entries };
+      if (this.peek() !== "}" && this.ts[this.i + 1]?.value !== ":") {
+        left = { kind: "set", items: this.list("}") };
+      } else {
+        const entries = [];
+        if (!this.take("}"))
+          do {
+            const key = this.ts[this.i++];
+            if (!key || !["name", "value"].includes(key.type))
+              fail("Expected a dictionary key", this.line);
+            this.expect(":");
+            entries.push([key.value, this.expression()]);
+            if (this.take("}")) break;
+            this.expect(",");
+            if (this.take("}")) break;
+          } while (true);
+        left = { kind: "map", entries };
+      }
     } else fail(`Unexpected "${token.value}" in expression`, this.line);
     while (this.i < this.ts.length) {
       left.line = this.line;
       if (this.peek() === "[") {
         this.i++;
-        left = { kind: "index", target: left, index: this.expression() };
-        this.expect("]");
+        const indices = this.list("]");
+        if (!indices.length) fail("Expected an index", this.line);
+        for (const index of indices)
+          left = { kind: "index", target: left, index, line: this.line };
         continue;
       }
       if (this.peek() === "(" && left.kind === "name") {
@@ -225,10 +271,23 @@ class ExpressionParser {
         this.i++;
         const negate = String(this.peek()).toLowerCase() === "not";
         if (negate) this.i++;
-        if (String(this.peek()).toLowerCase() !== "empty")
-          fail('Use "is empty" or "is not empty"', this.line);
+        const value = String(this.peek()).toLowerCase();
+        if (!["empty", "true", "false", "null"].includes(value))
+          fail('After "is", use empty, true, false, or null', this.line);
         this.i++;
-        left = { kind: "empty", target: left, negate };
+        left =
+          value === "empty"
+            ? { kind: "empty", target: left, negate }
+            : {
+                kind: "binary",
+                op: negate ? "!=" : "=",
+                left,
+                right: {
+                  kind: "literal",
+                  value: value === "null" ? null : value === "true",
+                  line: this.line,
+                },
+              };
         continue;
       }
       if (
@@ -278,28 +337,65 @@ class ExpressionParser {
       items.push(this.expression());
       if (this.take(end)) return items;
       this.expect(",");
+      if (this.take(end)) return items;
     } while (true);
   }
   all() {
     const value = this.expression();
     if (this.i !== this.ts.length)
-      fail(`Unexpected "${this.peek()}"`, this.line);
+      fail(`Unexpected "${this.ts[this.i]?.value}"`, this.line);
     return value;
   }
 }
-const expr = (text, line) =>
-  new ExpressionParser(
-    Array.isArray(text) ? text : tokens(text, line),
-    line,
-  ).all();
+const expr = (text, line) => {
+  const ts = Array.isArray(text) ? text : tokens(text, line);
+  const words = ts
+    .map((token) =>
+      token.type === "value" && typeof token.value === "string"
+        ? JSON.stringify(token.value)
+        : String(token.value),
+    )
+    .join(" ");
+  let match;
+  if (
+    (match =
+      /^(?:the\s+)?lightest\s+edge\s+in\s+(.+?)(?:\s+with\s+exactly\s+one\s+endpoint\s+in\s+(.+))?$/i.exec(
+        words,
+      ))
+  )
+    return {
+      kind: "call",
+      name: "lightestEdge",
+      args: [expr(match[1], line), ...(match[2] ? [expr(match[2], line)] : [])],
+      line,
+    };
+  if (
+    (match =
+      /^(?:the\s+)?(?:node|vertex|endpoint)\s+in\s+(.+?)\s+not\s+in\s+(.+)$/i.exec(
+        words,
+      ))
+  )
+    return {
+      kind: "call",
+      name: "outsideEndpoint",
+      args: [expr(match[1], line), expr(match[2], line)],
+      line,
+    };
+  return new ExpressionParser(ts, line).all();
+};
 function expressionList(text, line) {
-  let ts = tokens(text, line);
-  if (ts[0]?.value === "(" && ts.at(-1)?.value === ")") {
+  let ts = Array.isArray(text) ? text : tokens(text, line);
+  if (
+    ts[0]?.type === "op" &&
+    ts[0]?.value === "(" &&
+    ts.at(-1)?.type === "op" &&
+    ts.at(-1)?.value === ")"
+  ) {
     let level = 0,
       whole = true;
     for (let i = 0; i < ts.length - 1; i++) {
-      if (ts[i].value === "(") level++;
-      if (ts[i].value === ")") level--;
+      if (ts[i].type === "op" && ts[i].value === "(") level++;
+      if (ts[i].type === "op" && ts[i].value === ")") level--;
       if (level === 0) {
         whole = false;
         break;
@@ -318,18 +414,51 @@ function expressionList(text, line) {
   return result;
 }
 const endPattern = (kind) => new RegExp(`^end\\s*${kind}\\s*$`, "i");
+function logicalLines(source) {
+  const lines = [],
+    brackets = [];
+  let pending = null;
+  const matching = { ")": "(", "]": "[", "}": "{" };
+  for (const [offset, raw] of source
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .entries()) {
+    const text = stripComment(raw).trim(),
+      line = offset + 1;
+    if (!text) continue;
+    if (!pending && /^algorithm\s*:/i.test(text)) continue;
+    if (!pending)
+      pending = {
+        text: "",
+        indent: raw.match(/^\s*/)[0].replace(/\t/g, "    ").length,
+        line,
+      };
+    for (const token of tokens(text, line)) {
+      if (token.type !== "op") continue;
+      if (["(", "[", "{"].includes(token.value)) {
+        brackets.push({ value: token.value, line });
+        if (brackets.length > 100)
+          fail("Expression is nested too deeply", line);
+      } else if (Object.hasOwn(matching, token.value)) {
+        if (brackets.at(-1)?.value !== matching[token.value])
+          fail(`Unmatched "${token.value}"`, line);
+        brackets.pop();
+      }
+    }
+    pending.text += (pending.text ? " " : "") + text;
+    if (!brackets.length) {
+      lines.push(pending);
+      pending = null;
+    }
+  }
+  if (brackets.length)
+    fail(`Unclosed "${brackets.at(-1).value}"`, brackets.at(-1).line);
+  return lines;
+}
 export function parseProgram(source) {
   if (source.length > 500000)
     fail("Programs are limited to 500,000 characters");
-  const lines = source
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((raw, index) => ({
-      text: stripComment(raw).trim(),
-      indent: raw.match(/^\s*/)[0].replace(/\t/g, "    ").length,
-      line: index + 1,
-    }))
-    .filter((l) => l.text);
+  const lines = logicalLines(source);
   let i = 0,
     depth = 0;
   const block = (stop = () => false, minIndent = -1) => {
@@ -341,8 +470,12 @@ export function parseProgram(source) {
       lines[i].indent > minIndent
     ) {
       const row = lines[i++],
-        text = row.text,
         line = row.line;
+      const text = row.text
+        .replace(/^set\s+(.+?)\s+to\s+(.+)$/i, "$1 ← $2")
+        .replace(/^elseif\b|^elif\b/i, "else if")
+        .replace(/^(?:let|set)\s+/i, "")
+        .replace(/^call\s+/i, "");
       let match, node;
       const indented = text.endsWith(":");
       const loopBody = (kind) => {
@@ -366,7 +499,7 @@ export function parseProgram(source) {
           branchLine = line;
         while (true) {
           const branch = block(
-            (t) => /^else\b/i.test(t) || endPattern("if").test(t),
+            (t) => /^(else|elseif|elif)\b/i.test(t) || endPattern("if").test(t),
             indented ? row.indent : -1,
           );
           if (indented && !branch.length)
@@ -378,7 +511,10 @@ export function parseProgram(source) {
           }
           if (
             (!indented || lines[i].indent === row.indent) &&
-            (match = /^else\s+if\s+(.+?)(?:\s+then|:)\s*$/i.exec(lines[i].text))
+            (match =
+              /^(?:else\s+if|elseif|elif)\s+(.+?)(?:\s+then|:)\s*$/i.exec(
+                lines[i].text,
+              ))
           ) {
             condition = expr(match[1], lines[i].line);
             branchLine = lines[i++].line;
@@ -407,6 +543,40 @@ export function parseProgram(source) {
         node = { kind: "if", branches, otherwise };
       } else if (
         (match =
+          /^for\s+(?:(?:each|all)\s+)?\(([^)]+)\)\s+in\s+(.+?)(?:\s+do)?\s*:?$/i.exec(
+            text,
+          ))
+      ) {
+        const names = match[1].split(",").map((name) => name.trim());
+        if (
+          names.some((name) => !/^[_a-zA-Z]\w*$/.test(name)) ||
+          new Set(names).size !== names.length
+        )
+          fail("Invalid loop variables", line);
+        node = {
+          kind: "foreach",
+          names,
+          values: expr(match[2], line),
+          body: loopBody("for"),
+        };
+      } else if (
+        (match = /^for\s+(?:each\s+)?([a-zA-Z_]\w*)\s+of\s+(.+?)\s*:?$/i.exec(
+          text,
+        ))
+      ) {
+        node = {
+          kind: "foreach",
+          name: match[1],
+          values: {
+            kind: "call",
+            name: "neighbours",
+            args: [expr(match[2], line)],
+            line,
+          },
+          body: loopBody("for"),
+        };
+      } else if (
+        (match =
           /^for\s+all\s+edges\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s+of\s+(\w+)\s*:?$/i.exec(
             text,
           ))
@@ -419,7 +589,7 @@ export function parseProgram(source) {
         };
       } else if (
         (match =
-          /^for\s+(?:(?:each|all)\s+)?([a-zA-Z_]\w*)\s+in\s+(.+?)\s*:?$/i.exec(
+          /^for\s+(?:(?:each|all)\s+)?([a-zA-Z_]\w*)\s+in\s+(.+?)(?:\s+do)?\s*:?$/i.exec(
             text,
           ))
       ) {
@@ -431,7 +601,7 @@ export function parseProgram(source) {
         };
       } else if (
         (match =
-          /^for\s+([a-zA-Z_]\w*)\s*(?:from\s+|←|<-|=)(.+?)\s+to\s+(.+?)(?:\s+step\s+(.+?))?\s*:?$/i.exec(
+          /^for\s+([a-zA-Z_]\w*)\s*(?:from\s+|←|<-|=)(.+?)\s+(to|downto)\s+(.+?)(?:\s+step\s+(.+?))?(?:\s+do)?\s*:?$/i.exec(
             text,
           ))
       ) {
@@ -439,8 +609,11 @@ export function parseProgram(source) {
           kind: "for",
           name: match[1],
           from: expr(match[2], line),
-          to: expr(match[3], line),
-          step: expr(match[4] ?? "1", line),
+          to: expr(match[4], line),
+          step: expr(
+            match[5] ?? (match[3].toLowerCase() === "downto" ? "-1" : "1"),
+            line,
+          ),
           body: loopBody("for"),
         };
       } else if ((match = /^while\s+(.+?)(?:\s+do)?\s*:?$/i.exec(text))) {
@@ -449,7 +622,7 @@ export function parseProgram(source) {
           condition: expr(match[1], line),
           body: loopBody("while"),
         };
-      } else if (/^repeat\s*$/i.test(text)) {
+      } else if (/^repeat\s*:?$/i.test(text)) {
         const body = block((t) => /^until\b/i.test(t));
         if (!/^until\s+/i.test(lines[i]?.text ?? ""))
           fail("Missing until condition", line);
@@ -464,59 +637,106 @@ export function parseProgram(source) {
         i++;
       } else if (
         (match =
-          /^(?:define|function)\s+([a-zA-Z_]\w*)\s*\((.*?)\)\s*:?$/i.exec(text))
+          /^(?:define|function|procedure)\s+([a-zA-Z_]\w*)\s*\((.*?)\)\s*:?$/i.exec(
+            text,
+          ))
       ) {
-        const params = match[2].trim()
+        const declarations = match[2].trim()
           ? match[2].split(",").map((x) => x.trim())
           : [];
-        if (
-          params.some((x) => !/^\w+$/.test(x)) ||
-          new Set(params).size !== params.length
-        )
+        const params = [],
+          refParams = [];
+        for (const declaration of declarations) {
+          const parameter = /^(?:(byref|ref|byval)\s+)?([a-zA-Z_]\w*)$/i.exec(
+            declaration,
+          );
+          if (!parameter)
+            fail(
+              "Use parameter names, optionally prefixed by BYREF or BYVAL",
+              line,
+            );
+          params.push(parameter[2]);
+          if (parameter[1] && parameter[1].toLowerCase() !== "byval")
+            refParams.push(params.length - 1);
+        }
+        if (new Set(params).size !== params.length)
           fail("Invalid function parameters", line);
         let explicit = false;
         for (const r of lines.slice(i)) {
-          if (r.indent <= row.indent && /^(define|function)\b/i.test(r.text))
+          if (
+            r.indent <= row.indent &&
+            /^(define|function|procedure)\b/i.test(r.text)
+          )
             break;
           if (
             r.indent === row.indent &&
-            /^end\s*(?:define|function)\s*$/i.test(r.text)
+            /^end\s*(?:define|function|procedure)\s*$/i.test(r.text)
           ) {
             explicit = true;
             break;
           }
         }
         const body = block(
-          (t) => /^end\s*(?:define|function)\s*$/i.test(t),
+          (t) => /^end\s*(?:define|function|procedure)\s*$/i.test(t),
           explicit ? -1 : row.indent,
         );
         if (!body.length)
           fail("Indent the function body or close it with end function", line);
         if (explicit) {
-          if (!/^end\s*(?:define|function)\s*$/i.test(lines[i]?.text ?? ""))
+          if (
+            !/^end\s*(?:define|function|procedure)\s*$/i.test(
+              lines[i]?.text ?? "",
+            )
+          )
             fail("Missing end function", line);
           i++;
         }
-        node = { kind: "define", name: match[1], params, body };
-      } else if ((match = /^(?:print|output|write)\b\s*(.*)$/i.exec(text)))
+        node = { kind: "define", name: match[1], params, refParams, body };
+      } else if (
+        (match = /^(?:print|output|write|display)\b\s*(.*)$/i.exec(text))
+      )
         node = { kind: "print", values: expressionList(match[1], line) };
       else if ((match = /^(?:input|read)\s+(.+)$/i.exec(text))) {
         const targets = expressionList(match[1], line);
-        if (targets.some((x) => !["name", "index"].includes(x.kind)))
+        if (
+          targets.some((x) => !["name", "index", "property"].includes(x.kind))
+        )
           fail("Input expects variable names", line);
         node = { kind: "input", targets };
-      } else if ((match = /^return(?:\s+(.+)|\((.*)\))?$/i.exec(text)))
+      } else if ((match = /^return(?:\s+(.+)|\((.*)\))?$/i.exec(text))) {
+        const values = expressionList(match[1] ?? match[2] ?? "null", line);
         node = {
           kind: "return",
-          value: expr(match[1] ?? match[2] ?? "null", line),
+          value:
+            values.length === 1
+              ? values[0]
+              : { kind: "list", items: values, line },
         };
-      else if (/^(break|continue)$/i.test(text))
+      } else if (/^(break|continue)$/i.test(text))
         node = { kind: text.toLowerCase() };
-      else {
+      else if (/^exit\s+(for|while|repeat)$/i.test(text))
+        node = { kind: "break" };
+      else if ((match = /^swap\s+(.+)$/i.exec(text))) {
+        const targets = expressionList(match[1], line);
+        if (
+          targets.length !== 2 ||
+          targets.some(
+            (target) =>
+              !["name", "index", "property", "call"].includes(target.kind),
+          )
+        )
+          fail("Use swap first, second with two assignable values", line);
+        node = {
+          kind: "assign",
+          target: { kind: "targets", items: targets, line },
+          value: { kind: "list", items: [targets[1], targets[0]], line },
+        };
+      } else {
         const ts = tokens(text, line);
         let level = 0,
           assignment = -1;
         for (let k = 0; k < ts.length; k++) {
+          if (ts[k].type !== "op") continue;
           const v = ts[k].value;
           if (["(", "[", "{"].includes(v)) level++;
           if ([")", "]", "}"].includes(v)) level--;
@@ -526,10 +746,17 @@ export function parseProgram(source) {
           }
         }
         if (assignment >= 0) {
-          const target = expr(ts.slice(0, assignment), line);
+          const targets = expressionList(ts.slice(0, assignment), line);
+          const target =
+            targets.length === 1
+              ? targets[0]
+              : { kind: "targets", items: targets, line };
           if (
-            !["name", "index", "call"].includes(target.kind) ||
-            (target.kind === "call" && target.args.length !== 1)
+            targets.some(
+              (target) =>
+                !["name", "index", "call", "property"].includes(target.kind) ||
+                (target.kind === "call" && target.args.length !== 1),
+            )
           )
             fail(
               "Assignment must target a variable or collection element",
@@ -538,7 +765,15 @@ export function parseProgram(source) {
           node = {
             kind: "assign",
             target,
-            value: expr(ts.slice(assignment + 1), line),
+            value:
+              target.kind === "targets"
+                ? {
+                    kind: "list",
+                    items: expressionList(ts.slice(assignment + 1), line),
+                    line,
+                    unpack: true,
+                  }
+                : expr(ts.slice(assignment + 1), line),
           };
         } else {
           if (/^(end|else|until)\b/i.test(text))
@@ -557,16 +792,23 @@ export function parseProgram(source) {
 class Scope {
   constructor(parent = null) {
     this.parent = parent;
+    this.graphContext = parent?.graphContext ?? null;
     this.values = new Map();
     this.functions = new Map();
+    this.references = new Map();
   }
   get(name) {
+    if (this.references.has(name)) return this.references.get(name).get();
     if (this.values.has(name)) return this.values.get(name);
     if (this.parent) return this.parent.get(name);
     throw new Error(`Unknown variable "${name}"`);
   }
   has(name) {
-    return this.values.has(name) || Boolean(this.parent?.has(name));
+    return (
+      this.references.has(name) ||
+      this.values.has(name) ||
+      Boolean(this.parent?.has(name))
+    );
   }
   fn(name) {
     return this.functions.get(name) ?? this.parent?.fn(name);
@@ -592,7 +834,13 @@ export function displayValue(value, depth = 0) {
   if (isGraph(value))
     return `Graph(${value.nodes.size} vertices, ${value.links.length} edges, ${value.directed ? "directed" : "undirected"})`;
   if (value instanceof PriorityQueue)
-    return `PriorityQueue(${value.items.length})`;
+    return `PriorityQueue([${value.items
+      .slice(0, 40)
+      .map(
+        (item) =>
+          `${displayValue(item.value, depth + 1)}: ${displayValue(item.priority, depth + 1)}`,
+      )
+      .join(", ")}${value.items.length > 40 ? ", …" : ""}])`;
   if (value instanceof Set)
     return `{${[...value]
       .slice(0, 40)
@@ -646,6 +894,12 @@ export async function runProgram(source, options = {}) {
     graphState = {},
     line = 1,
     truncated = false;
+  const graphStates = new WeakMap();
+  const activateGraph = (graph, reset = false) => {
+    if (activeGraph) graphStates.set(activeGraph, graphState);
+    activeGraph = graph;
+    graphState = reset ? {} : (graphStates.get(graph) ?? {});
+  };
   const tick = () => {
     if (++steps > (options.maxSteps ?? 250000))
       fail("Execution limit reached. Check for an infinite loop.", line);
@@ -660,6 +914,7 @@ export async function runProgram(source, options = {}) {
     if (extra.graph) graphState = extra;
     const visible = new Map(root.values);
     if (scope !== root) for (const [k, v] of scope.values) visible.set(k, v);
+    for (const [k, ref] of scope.references) visible.set(k, ref.get());
     frames.push({
       ...(activeGraph ? { ...graphState, graph: activeGraph.snapshot() } : {}),
       ...extra,
@@ -683,6 +938,64 @@ export async function runProgram(source, options = {}) {
   const collection = (v) => {
     if (!Array.isArray(v)) throw new Error("Expected a list");
     return v;
+  };
+  const graphFor = (scope) => {
+    const graph = scope.graphContext ?? activeGraph;
+    if (!graph)
+      throw new Error("Supply a graph argument or create a graph first");
+    return graph;
+  };
+  const equal = (a, b, pairs = new Map()) => {
+    tick();
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object")
+      return false;
+    if (pairs.get(a)?.has(b)) return true;
+    if (!pairs.has(a)) pairs.set(a, new Set());
+    pairs.get(a).add(b);
+    if (Array.isArray(a) && Array.isArray(b))
+      return (
+        a.length === b.length &&
+        a.every((value, i) => equal(value, b[i], pairs))
+      );
+    if (a instanceof Map && b instanceof Map)
+      return (
+        a.size === b.size &&
+        [...a].every(
+          ([key, value]) => b.has(key) && equal(value, b.get(key), pairs),
+        )
+      );
+    if (a instanceof Set && b instanceof Set)
+      return (
+        a.size === b.size &&
+        [...a].every((value) =>
+          [...b].some((other) => equal(value, other, new Map(pairs))),
+        )
+      );
+    return false;
+  };
+  const includes = (container, value) => {
+    if (isGraph(container))
+      return Array.isArray(value)
+        ? Boolean(container.edge(value[0], value[1]))
+        : container.nodes.has(String(value));
+    if (container instanceof Map) return container.has(value);
+    if (typeof container === "string") return container.includes(String(value));
+    return (
+      container instanceof Set ? [...container] : collection(container)
+    ).some((item) => equal(item, value));
+  };
+  const edgeTuple = (edge, scope) => {
+    const tuple =
+      edge instanceof Map
+        ? [edge.get("u"), edge.get("v"), edge.get("weight") ?? edge.get("w")]
+        : collection(edge);
+    if (tuple.length < 2 || tuple.length > 3)
+      throw new Error("An edge needs two endpoints and an optional weight");
+    const weight = tuple[2] ?? graphFor(scope).edge(tuple[0], tuple[1])?.w;
+    if (typeof weight !== "number" || !Number.isFinite(weight))
+      throw new Error("The edge needs a finite weight");
+    return [tuple[0], tuple[1], weight];
   };
   const iterable = (v) =>
     isGraph(v)
@@ -738,15 +1051,27 @@ export async function runProgram(source, options = {}) {
         if (key === "true") return true;
         if (key === "false") return false;
         if (key === "null") return null;
+        if (key === "nil" || key === "none") return null;
+        if (key === "emptyset") return new Set();
         if (key === "infinity" || key === "inf") return Infinity;
         if (key === "pi" || key === "π") return Math.PI;
         if (key === "e") return Math.E;
         return scope.get(node.name);
       }
-      if (node.kind === "list") {
+      if (node.kind === "list" || node.kind === "set") {
         const values = [];
         for (const item of node.items) values.push(await evaluate(item, scope));
-        return bound(values);
+        if (node.kind === "set") {
+          const unique = [];
+          for (const value of values)
+            if (!unique.some((item) => equal(item, value))) unique.push(value);
+          return bound(new Set(unique));
+        }
+        return bound(
+          node.unpack && values.length === 1 && Array.isArray(values[0])
+            ? values[0]
+            : values,
+        );
       }
       if (node.kind === "map") {
         const map = new Map();
@@ -761,8 +1086,22 @@ export async function runProgram(source, options = {}) {
       if (node.kind === "property") {
         const target = await evaluate(node.target, scope),
           name = node.name.toLowerCase();
-        if (isGraph(target) && ["vertices", "edges"].includes(name))
-          return builtin(name, [target], scope, node.line);
+        if (target instanceof Map && target.has(node.name))
+          return target.get(node.name);
+        if (
+          isGraph(target) &&
+          ["vertices", "nodes", "v", "edges", "e"].includes(name)
+        )
+          return builtin(
+            ["edges", "e"].includes(name) ? "edges" : "vertices",
+            [target],
+            scope,
+            node.line,
+          );
+        if (Array.isArray(target) && ["u", "v", "w", "weight"].includes(name))
+          return edgeTuple(target, scope)[
+            { u: 0, v: 1, w: 2, weight: 2 }[name]
+          ];
         if (["length", "size"].includes(name))
           return builtin("length", [target], scope, node.line);
         const key = index(target, node.name);
@@ -835,9 +1174,9 @@ export async function runProgram(source, options = {}) {
         const b = await evaluate(node.right, scope);
         switch (node.op) {
           case "=":
-            return a === b;
+            return equal(a, b);
           case "!=":
-            return a !== b;
+            return !equal(a, b);
           case "<":
             return a < b;
           case ">":
@@ -847,16 +1186,41 @@ export async function runProgram(source, options = {}) {
           case ">=":
             return a >= b;
           case "in":
-            return b instanceof Set || b instanceof Map
-              ? b.has(a)
-              : collection(b).includes(a);
+            return includes(b, a);
+          case "notin":
+            return !includes(b, a);
+          case "xor":
+            return Boolean(a) !== Boolean(b);
+          case "union":
+            return bound(
+              new Set(
+                [...iterable(a), ...iterable(b)].filter(
+                  (value, i, all) =>
+                    !all.slice(0, i).some((other) => equal(value, other)),
+                ),
+              ),
+            );
+          case "intersection":
+            return bound(
+              new Set(iterable(a).filter((value) => includes(b, value))),
+            );
+          case "difference":
+            return bound(
+              new Set(iterable(a).filter((value) => !includes(b, value))),
+            );
           case "+":
+            if (Array.isArray(a) && Array.isArray(b))
+              return bound([...a, ...b]);
             return bound(
               typeof a === "string" || typeof b === "string"
                 ? displayValue(a) + displayValue(b)
                 : number(a) + number(b),
             );
           case "-":
+            if (a instanceof Set)
+              return bound(
+                new Set([...a].filter((value) => !includes(b, value))),
+              );
             return number(a) - number(b);
           case "*":
             return number(a) * number(b);
@@ -875,8 +1239,18 @@ export async function runProgram(source, options = {}) {
         }
       }
       if (node.kind === "call") {
+        const fn = scope.has(node.name) ? null : scope.fn(node.name);
+        if (fn && node.args.length !== fn.params.length)
+          throw new Error(`${node.name} expects ${fn.params.length} arguments`);
         const args = [];
-        for (const arg of node.args) args.push(await evaluate(arg, scope));
+        const argumentRefs = new Map();
+        for (let i = 0; i < node.args.length; i++) {
+          if (fn?.refParams?.includes(i)) {
+            const ref = await reference(node.args[i], scope, true);
+            argumentRefs.set(i, ref);
+            args.push(ref.get());
+          } else args.push(await evaluate(node.args[i], scope));
+        }
         if (scope.has(node.name)) {
           const target = scope.get(node.name);
           if (!(target instanceof Map) || args.length !== 1)
@@ -884,15 +1258,15 @@ export async function runProgram(source, options = {}) {
           const read = (key) => target.get(index(target, key));
           return Array.isArray(args[0]) ? args[0].map(read) : read(args[0]);
         }
-        const fn = scope.fn(node.name);
         if (fn) {
-          if (args.length !== fn.params.length)
-            throw new Error(
-              `${node.name} expects ${fn.params.length} arguments`,
-            );
           if (++depth > 100) throw new Error("Recursion limit reached");
           const local = new Scope(fn.scope);
+          local.graphContext = args.find(isGraph) ?? scope.graphContext;
           fn.params.forEach((p, i) => local.values.set(p, args[i]));
+          for (const index of fn.refParams ?? []) {
+            local.references.set(fn.params[index], argumentRefs.get(index));
+            local.values.delete(fn.params[index]);
+          }
           try {
             await execute(fn.body, local, { inFunction: true, loop: 0 });
             return null;
@@ -926,14 +1300,35 @@ export async function runProgram(source, options = {}) {
   }
   async function assign(target, value, scope) {
     bound(value);
+    if (target.kind === "targets") {
+      const values = collection(value);
+      if (values.length !== target.items.length)
+        throw new Error(
+          `Expected ${target.items.length} values for simultaneous assignment`,
+        );
+      const refs = [];
+      for (const item of target.items) refs.push(await reference(item, scope));
+      for (let i = 0; i < refs.length; i++) refs[i].set(values[i]);
+      return;
+    }
     if (target.kind === "name") {
       if (
-        ["true", "false", "null", "pi", "infinity", "inf"].includes(
-          target.name.toLowerCase(),
-        )
+        [
+          "true",
+          "false",
+          "null",
+          "nil",
+          "none",
+          "emptyset",
+          "pi",
+          "infinity",
+          "inf",
+        ].includes(target.name.toLowerCase())
       )
         throw new Error(`"${target.name}" is a constant`);
-      scope.values.set(target.name, value);
+      if (scope.references.has(target.name))
+        scope.references.get(target.name).set(value);
+      else scope.values.set(target.name, value);
       return;
     }
     if (target.kind === "call") {
@@ -950,12 +1345,87 @@ export async function runProgram(source, options = {}) {
       return;
     }
     const object = await evaluate(target.target, scope),
-      key = index(object, await evaluate(target.index, scope), true);
+      key = index(
+        object,
+        target.kind === "property"
+          ? target.name
+          : await evaluate(target.index, scope),
+        true,
+      );
     if (typeof object === "string")
       throw new Error("Strings cannot be modified by index");
     if (object instanceof Map) object.set(key, value);
     else object[key] = value;
     bound(object);
+  }
+  async function reference(target, scope, resolveOuter = false) {
+    if (target.kind === "name") {
+      if (scope.references.has(target.name))
+        return scope.references.get(target.name);
+      if (
+        [
+          "true",
+          "false",
+          "null",
+          "nil",
+          "none",
+          "pi",
+          "infinity",
+          "inf",
+          "emptyset",
+        ].includes(target.name.toLowerCase())
+      )
+        throw new Error("A constant cannot be passed BYREF");
+      let owner = scope;
+      while (
+        resolveOuter &&
+        owner.parent &&
+        !owner.values.has(target.name) &&
+        !owner.references.has(target.name)
+      )
+        owner = owner.parent;
+      if (owner.references.has(target.name))
+        return owner.references.get(target.name);
+      return {
+        get: () => owner.get(target.name),
+        set: (value) => owner.values.set(target.name, bound(value)),
+      };
+    }
+    if (
+      !["index", "property", "call"].includes(target.kind) ||
+      (target.kind === "call" && target.args.length !== 1)
+    )
+      throw new Error("BYREF needs a variable or collection element");
+    if (target.kind === "call" && !scope.has(target.name)) {
+      if (scope.fn(target.name))
+        throw new Error("Cannot assign to a function call");
+      scope.values.set(target.name, new Map());
+    }
+    const object =
+      target.kind === "call"
+        ? scope.get(target.name)
+        : await evaluate(target.target, scope);
+    const key = index(
+      object,
+      target.kind === "property"
+        ? target.name
+        : await evaluate(
+            target.kind === "call" ? target.args[0] : target.index,
+            scope,
+          ),
+      true,
+    );
+    if (typeof object === "string")
+      throw new Error("A string element cannot be passed BYREF");
+    return {
+      get: () => (object instanceof Map ? object.get(key) : object[key]),
+      set: (value) => {
+        bound(value);
+        if (object instanceof Map) object.set(key, value);
+        else object[key] = value;
+        bound(object);
+      },
+    };
   }
   async function builtin(name, args, scope, at) {
     const [a, b, c] = args;
@@ -1005,7 +1475,7 @@ export async function runProgram(source, options = {}) {
     ) {
       arity(1, 2);
       if (!isGraph(a)) throw new Error(`${name} expects a graph`);
-      activeGraph = a;
+      activateGraph(a, true);
       return graphAlgorithm(
         name,
         a,
@@ -1017,8 +1487,7 @@ export async function runProgram(source, options = {}) {
     switch (name) {
       case "graph":
         arity(0, 2);
-        activeGraph = new Graph(a ?? [], b ?? false);
-        graphState = {};
+        activateGraph(new Graph(a ?? [], b ?? false));
         return activeGraph;
       case "vertices":
         arity(1);
@@ -1030,7 +1499,9 @@ export async function runProgram(source, options = {}) {
         return a.links.map((e) => [e.u, e.v, e.w]);
       case "neighbours":
       case "neighbors":
-        arity(2);
+        arity(1, 2);
+        if (args.length === 1)
+          return builtin("neighbours", [graphFor(scope), a], scope, at);
         if (!isGraph(a)) throw new Error("neighbours expects a graph");
         return a.neighbours(b).map((e) => e.v);
       case "weight":
@@ -1041,9 +1512,46 @@ export async function runProgram(source, options = {}) {
         return a.edge(b, c)?.w ?? Infinity;
       case "l":
         arity(2);
-        if (!activeGraph)
-          throw new Error("Create a graph before using l(u, v)");
-        return builtin("weight", [activeGraph, a, b], scope, at);
+        return builtin("weight", [graphFor(scope), a, b], scope, at);
+      case "edge":
+        arity(2, 3);
+        return [
+          a,
+          b,
+          args.length === 3 ? finite(c) : finite(graphFor(scope).edge(a, b)?.w),
+        ];
+      case "random_node":
+      case "randomnode":
+        arity(1);
+        if (!isGraph(a) || !a.nodes.size)
+          throw new Error("random_node expects a nonempty graph");
+        return a.vertices()[Math.floor(Math.random() * a.nodes.size)];
+      case "lightestedge": {
+        arity(1, 2);
+        const candidates = collection(a).filter((edge) => {
+          tick();
+          const [u, v] = edgeTuple(edge, scope);
+          return args.length === 1 || includes(b, u) !== includes(b, v);
+        });
+        if (!candidates.length)
+          throw new Error(
+            "No eligible edge exists; check whether the graph is disconnected",
+          );
+        return candidates.reduce((best, edge) =>
+          edgeTuple(edge, scope)[2] < edgeTuple(best, scope)[2] ? edge : best,
+        );
+      }
+      case "outsideendpoint": {
+        arity(2);
+        const endpoints = edgeTuple(a, scope)
+          .slice(0, 2)
+          .filter((vertex) => !includes(b, vertex));
+        if (endpoints.length !== 1)
+          throw new Error(
+            "Expected exactly one edge endpoint outside the collection",
+          );
+        return endpoints[0];
+      }
       case "node_count":
         arity(1);
         if (!isGraph(a)) throw new Error("node_count expects a graph");
@@ -1051,30 +1559,39 @@ export async function runProgram(source, options = {}) {
       case "addvertex":
         arity(2);
         if (!isGraph(a)) throw new Error("addVertex expects a graph");
-        activeGraph = a;
+        activateGraph(a);
         return a.addVertex(b);
       case "addedge":
         arity(3, 4);
         if (!isGraph(a)) throw new Error("addEdge expects a graph");
-        activeGraph = a;
+        activateGraph(a);
         a.addEdge(b, c, args[3] ?? 1);
         return null;
       case "removeedge":
         arity(3);
         if (!isGraph(a)) throw new Error("removeEdge expects a graph");
         a.links = a.links.filter((e) => !a.matches(e, b, c));
-        activeGraph = a;
+        activateGraph(a);
+        graphState.selected = (graphState.selected ?? []).filter((id) =>
+          a.links.some((edge) => a.edgeId(edge.u, edge.v) === id),
+        );
+        if (
+          graphState.currentEdge &&
+          !graphState.selected.includes(graphState.currentEdge)
+        )
+          delete graphState.currentEdge;
         return null;
       case "visit":
         arity(2);
         if (!isGraph(a)) throw new Error("visit expects a graph");
-        activeGraph = a;
+        activateGraph(a);
         a.require(b);
         graphState = {
           ...graphState,
           graph: a.snapshot(),
           visited: [...new Set([...(graphState.visited ?? []), String(b)])],
           active: [String(b)],
+          currentEdge: null,
         };
         record(at, `Visit ${b}`, scope, graphState);
         return null;
@@ -1082,7 +1599,7 @@ export async function runProgram(source, options = {}) {
         arity(3);
         if (!isGraph(a) || !a.edge(b, c))
           throw new Error("selectEdge expects an existing graph edge");
-        activeGraph = a;
+        activateGraph(a);
         graphState = {
           ...graphState,
           graph: a.snapshot(),
@@ -1110,11 +1627,37 @@ export async function runProgram(source, options = {}) {
       case "stack":
         arity(0, 1);
         return a === undefined ? [] : [...iterable(a)];
+      case "array":
+        arity(1, 2);
+        finite(a);
+        if (!Number.isInteger(a) || a < 0 || a > 10000)
+          throw new Error("array size must be an integer from 0 to 10,000");
+        return Array.from({ length: a }, () => b ?? 0);
+      case "matrix":
+        arity(2, 3);
+        finite(a);
+        finite(b);
+        if (
+          !Number.isInteger(a) ||
+          !Number.isInteger(b) ||
+          a < 0 ||
+          b < 0 ||
+          a > 10000 ||
+          b > 10000 ||
+          a * b > 10000
+        )
+          throw new Error(
+            "matrix dimensions must be non-negative integers with at most 10,000 cells",
+          );
+        return Array.from({ length: a }, () =>
+          Array.from({ length: b }, () => c ?? 0),
+        );
       case "set":
         arity(0, 1);
         return new Set(a === undefined ? [] : iterable(a));
       case "map":
       case "dictionary":
+      case "record":
         arity(0);
         return new Map();
       case "keys":
@@ -1122,11 +1665,7 @@ export async function runProgram(source, options = {}) {
         return a instanceof Map ? [...a.keys()] : Object.keys(a);
       case "contains":
         arity(2);
-        return a instanceof Map || a instanceof Set
-          ? a.has(b)
-          : typeof a === "string"
-            ? a.includes(String(b))
-            : collection(a).includes(b);
+        return includes(a, b);
       case "append":
       case "push":
         arity(2);
@@ -1135,15 +1674,22 @@ export async function runProgram(source, options = {}) {
         return null;
       case "add":
         arity(2);
-        if (a instanceof Set) a.add(b);
-        else collection(a).push(b);
+        if (a instanceof Set) {
+          if (!includes(a, b)) a.add(b);
+        } else collection(a).push(b);
         bound(a);
         return null;
       case "remove":
         arity(2);
-        if (a instanceof Set || a instanceof Map) return a.delete(b);
+        if (a instanceof Map) return a.delete(b);
+        if (a instanceof Set) {
+          const found = [...a].find((value) => equal(value, b));
+          return found === undefined && !a.has(undefined)
+            ? false
+            : a.delete(found);
+        }
         {
-          const pos = collection(a).indexOf(b);
+          const pos = collection(a).findIndex((value) => equal(value, b));
           if (pos >= 0) a.splice(pos, 1);
           return pos >= 0;
         }
@@ -1380,7 +1926,16 @@ export async function runProgram(source, options = {}) {
               break;
             if (node.kind === "foreach") {
               if (counter >= values.length) break;
-              scope.values.set(node.name, values[counter]);
+              if (node.names) {
+                const tuple = collection(values[counter]);
+                if (tuple.length < node.names.length)
+                  throw new Error(
+                    `Loop item needs at least ${node.names.length} values`,
+                  );
+                node.names.forEach((name, i) =>
+                  scope.values.set(name, tuple[i]),
+                );
+              } else scope.values.set(node.name, values[counter]);
             }
             if (node.kind === "for") {
               const value = start + counter * step;

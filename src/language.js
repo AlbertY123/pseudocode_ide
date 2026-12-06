@@ -17,10 +17,10 @@ export function inLiteral(text) {
 }
 
 export function opensBlock(text) {
-  return /^(if\b.*(?:\bthen|:)|else(?:\s+if\b.*(?:\bthen|:)|:)?|for\b.+|while\b.+|(?:define|function)\b.+|repeat|case\b.+)\s*(?:\/\/.*)?$/i.test(text.trim());
+  return /^(if\b.*(?:\bthen|:)|else(?:\s+if\b.*(?:\bthen|:)|:)?|(?:elseif|elif)\b.*(?:\bthen|:)|for\b.+|while\b.+|(?:define|function|procedure)\b.+|repeat:?|case\b.+)\s*(?:\/\/.*)?$/i.test(text.trim());
 }
 export function closesBlock(text) {
-  return /^(end\s*(?:if|for|while|function|case|repeat)\b|else\b|until\b)/i.test(text.trim());
+  return /^(end\s*(?:if|for|while|function|procedure|define|case|repeat)\b|else\b|elseif\b|elif\b|until\b)/i.test(text.trim());
 }
 
 export function nextIndent(before, after = '', size = 4) {
@@ -42,7 +42,7 @@ end for
 print largest
 `;
 
-export const keywords = new Set('algorithm input print output read write if then else end for each all in from to step while do define function return repeat until case of otherwise and or not is empty new mod div true false null infinity inf break continue'.split(' '));
+export const keywords = new Set('algorithm input print output read write display if then else elseif elif end for each all in from to downto step while do define function procedure call byref byval ref return repeat until case of otherwise and or xor not is empty new mod div true false null nil none emptyset infinity inf break continue exit let swap union intersection difference lightest edge endpoint exactly one with'.split(' '));
 
 export const streamParser = {
   name: 'vcaa-pseudocode',
@@ -58,7 +58,7 @@ export const streamParser = {
       if (stream.match(/^\s*\(/, false)) return 'variableName.function';
       return 'variableName';
     }
-    if (stream.match(/[←→≤≥≠=<>+*/^×÷−-]/)) return 'operator';
+    if (stream.match(/[←→≤≥≠∈∉∪∩∧∨¬∅=<>+*/^×÷−-]/)) return 'operator';
     stream.next(); return null;
   },
   languageData: { commentTokens: {line:'//'} }
