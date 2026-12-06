@@ -2,7 +2,7 @@
 
 Updated 6 December 2026. Read this alongside [README.md](README.md) and [LANGUAGE.md](LANGUAGE.md).
 
-The interpreter supports textbook Prim and Dijkstra notation, recursive functions, BYREF procedures, records, matrices, set algebra and tuple assignment. The graph dialog can supply data to a user-written function. **62 automated tests pass**. See the verification notes below for browser coverage.
+The interpreter supports textbook Prim and Dijkstra notation, recursive functions, BYREF procedures, records, matrices, set algebra and tuple assignment. The graph dialog can supply data to a user-written function. **66 automated tests pass**. The latest graph layout reduces crossings on small graphs and separates edge-weight labels. This layout change was tested automatically; the user stopped its browser check.
 
 ## User intent and constraints
 
@@ -77,6 +77,7 @@ The results panel contains Console and Graph / trace views. Trace navigation sup
 | `src/execution.worker.js` | Worker protocol: `run` / `input` inbound; `output` / `input` / `done` / `error` outbound. |
 | `src/runner-ui.js` | Worker lifecycle, console, input form, errors, trace navigation and playback. |
 | `src/graph-view.js` | SVG graph rendering and trace/variable tables. Uses text nodes for user content. |
+| `src/graph-layout.js` | Deterministic vertex ordering, edge geometry and collision-free weight-label placement. Geometry is cached by the renderer across unchanged trace frames. |
 | `src/graph-setup.js` | Edge-list parsing, graph program generation, preview dialog and user-function argument setup. Pure helpers are tested independently. |
 | `src/examples.js` | The runnable examples; tests execute every example. |
 | `dist/index.html`, `dist/style.css`, `dist/runtime.css` | Static shell and styles. These are hand-edited source assets, not generated from another directory. |
@@ -106,7 +107,7 @@ The interpreter builds an AST and evaluates it directly; it does not use `eval`,
 
 The earlier runtime release was commit [`2071c61`](https://github.com/AlbertY123/pseudocode_ide/commit/2071c6186f93c7f925140ed80a9829a4a54d11c4), with a [successful Pages workflow](https://github.com/AlbertY123/pseudocode_ide/actions/runs/47627190171). This revision expands that implementation. For the current deployment, check the Pages workflow matching `git rev-parse HEAD`; the release procedure below includes asset verification.
 
-The suite now contains **62 passing tests**, covering graph results and negative/disconnected/cyclic cases, custom algorithm execution, recursion, both block styles, textbook Prim/Dijkstra notation, worker input/output, Stop, source-line errors, trace navigation, file isolation, imports, migration, graph setup, records, procedures, tuple operations, sets and keyboard editing. BYREF addresses are evaluated once and resolve the caller's binding; ordinary function assignments stay local. Run the suite and build when changing these semantics.
+The suite now contains **66 passing tests**, covering graph results and negative/disconnected/cyclic cases, custom algorithm execution, recursion, both block styles, textbook Prim/Dijkstra notation, worker input/output, Stop, source-line errors, trace navigation, file isolation, imports, migration, graph setup, records, procedures, tuple operations, sets and keyboard editing. Layout tests check that labels avoid each other and vertices, including dense directed graphs, reverse arrows, self-loops and long weights. The user's exact Dijkstra program is preserved in `tests/fixtures/dijkstra-user.pseudo`; it returns `{A: 0, B: 3, C: 2, D: 8}` unchanged. BYREF addresses are evaluated once and resolve the caller's binding; ordinary function assignments stay local. Run the suite and build when changing these semantics.
 
 An actual Edge browser run of **Prim — custom pseudocode** completed successfully. The graph rendered five vertices and seven edges; the selected MST had total weight **10**. The results panel displayed 251 recorded frames and variables. This visual check preceded the last syntax additions; those additions were verified by runtime/worker tests and a rebuild.
 

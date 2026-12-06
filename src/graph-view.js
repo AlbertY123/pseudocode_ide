@@ -1,6 +1,16 @@
 import { displayValue } from "./interpreter.js";
+import { layoutGraph } from "./graph-layout.js";
 const NS = "http://www.w3.org/2000/svg";
 let renderId = 0;
+const layouts = new Map();
+function graphLayout(graph) {
+  const key = JSON.stringify(graph);
+  if (!layouts.has(key)) {
+    if (layouts.size >= 8) layouts.delete(layouts.keys().next().value);
+    layouts.set(key, layoutGraph(graph));
+  }
+  return layouts.get(key);
+}
 function svgElement(tag, attrs = {}, text) {
   const el = document.createElementNS(NS, tag);
   for (const [key, value] of Object.entries(attrs))
@@ -13,17 +23,18 @@ export function renderGraph(container, frame) {
   if (!frame?.graph) {
     const empty = document.createElement("p");
     empty.className = "trace-empty";
-    empty.textContent =
-      "No graph at this step. Variables are shown on the right.";
+    empty.textContent = "No graph at this step.";
     container.append(empty);
     return;
   }
   const graph = frame.graph,
+    layout = graphLayout(graph),
     svg = svgElement("svg", {
-      viewBox: "0 0 560 360",
+      viewBox: `0 0 ${layout.width} ${layout.height}`,
       role: "img",
       "aria-label": `${graph.directed ? "Directed" : "Undirected"} graph with ${graph.vertices.length} vertices and ${graph.edges.length} edges`,
     });
+  svg.style.minWidth = `${layout.width * 0.75}px`;
   const markerPrefix = `edge-${++renderId}-`;
   const defs = svgElement("defs");
   for (const [name, color] of Object.entries({
@@ -46,24 +57,16 @@ export function renderGraph(container, frame) {
     defs.append(marker);
   }
   svg.append(defs);
-  const positions = new Map(
-    graph.vertices.map((v, i) => {
-      const angle = (2 * Math.PI * i) / graph.vertices.length - Math.PI / 2;
-      return [
-        v,
-        graph.vertices.length === 1
-          ? { x: 280, y: 180 }
-          : { x: 280 + 210 * Math.cos(angle), y: 180 + 135 * Math.sin(angle) },
-      ];
-    }),
-  );
+  const positions = layout.positions;
+  const edgeLayer = svgElement("g", { class: "graph-edges" }),
+    leaderLayer = svgElement("g", { class: "graph-leaders" }),
+    labelLayer = svgElement("g", { class: "graph-weights" });
+  svg.append(edgeLayer, leaderLayer, labelLayer);
   const selected = new Set(frame.selected ?? []),
     visited = new Set(frame.visited ?? []),
     active = new Set(frame.active ?? []);
-  for (const e of graph.edges) {
-    const a = positions.get(e.u),
-      b = positions.get(e.v);
-    if (!a || !b) continue;
+  for (const geometry of layout.edges) {
+    const e = geometry.edge;
     const status =
       frame.currentEdge === e.id
         ? "active"
@@ -73,36 +76,8 @@ export function renderGraph(container, frame) {
     const color = { normal: "#aaa3b3", selected: "#21866b", active: "#ce7c24" }[
       status
     ];
-    let d, mx, my;
-    if (e.u === e.v) {
-      d = `M ${a.x - 12} ${a.y - 12} C ${a.x - 60} ${a.y - 80}, ${a.x + 60} ${a.y - 80}, ${a.x + 12} ${a.y - 12}`;
-      mx = a.x;
-      my = a.y - 55;
-    } else {
-      const dx = b.x - a.x,
-        dy = b.y - a.y,
-        len = Math.hypot(dx, dy),
-        ux = dx / len,
-        uy = dy / len;
-      const x1 = a.x + ux * 20,
-        y1 = a.y + uy * 20,
-        x2 = b.x - ux * 23,
-        y2 = b.y - uy * 23;
-      const curve =
-          graph.directed &&
-          graph.edges.some((other) => other.u === e.v && other.v === e.u)
-            ? 32
-            : 0,
-        cx = (a.x + b.x) / 2 - uy * curve,
-        cy = (a.y + b.y) / 2 + ux * curve;
-      d = curve
-        ? `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`
-        : `M ${x1} ${y1} L ${x2} ${y2}`;
-      mx = (x1 + 2 * cx + x2) / 4;
-      my = (y1 + 2 * cy + y2) / 4;
-    }
     const path = svgElement("path", {
-      d,
+      d: geometry.path,
       fill: "none",
       stroke: color,
       "stroke-width": status === "normal" ? 1.6 : 3,
@@ -117,14 +92,24 @@ export function renderGraph(container, frame) {
         `${e.u} ${graph.directed ? "→" : "—"} ${e.v}: ${e.w}`,
       ),
     );
-    svg.append(path);
-    const label = displayValue(e.w);
-    svg.append(
+    edgeLayer.append(path);
+    const { text: label, x: mx, y: my, width, height, anchor } = geometry.label;
+    if (Math.hypot(mx - anchor.x, my - anchor.y) > 8)
+      leaderLayer.append(
+        svgElement("path", {
+          d: `M ${anchor.x} ${anchor.y} L ${mx} ${my}`,
+          stroke: color,
+          "stroke-width": 1,
+          "stroke-dasharray": "3 2",
+          fill: "none",
+        }),
+      );
+    labelLayer.append(
       svgElement("rect", {
-        x: mx - label.length * 3.7 - 4,
-        y: my - 10,
-        width: label.length * 7.4 + 8,
-        height: 18,
+        x: mx - width / 2,
+        y: my - height / 2,
+        width,
+        height,
         rx: 3,
         fill: "#fff",
       }),

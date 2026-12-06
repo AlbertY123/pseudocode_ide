@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { runProgram, parseProgram } from "../src/interpreter.js";
 
 async function run(source, options = {}) {
@@ -10,6 +11,21 @@ async function run(source, options = {}) {
   });
   return { ...result, output };
 }
+
+test("user Dijkstra with its own builtin-name definition returns shortest distances", async () => {
+  const source = await readFile(
+    new URL("./fixtures/dijkstra-user.pseudo", import.meta.url),
+    "utf8",
+  );
+  const result = await run(source);
+  assert.deepEqual(result.output, ["{A: 0, B: 3, C: 2, D: 8}"]);
+  assert.ok(
+    result.frames.some((frame) =>
+      frame.variables.some(([name]) => name === "minvertex"),
+    ),
+    "the user function executes rather than the built-in algorithm",
+  );
+});
 
 test("the handwritten Prim algorithm executes its English edge-selection operations", async () => {
   const result = await run(`define Prims(G):

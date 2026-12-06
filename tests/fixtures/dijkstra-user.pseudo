@@ -1,0 +1,24 @@
+define dijkstra(G, s):
+    for all vertex in G:
+        dist(vertex) = inf
+    dist(s) = 0
+    q = new min_priority_queue(G.vertices, dist(G.vertices))
+    while q is not empty:
+        minvertex=q.pop()
+        for all edges (minvertex, v) of G:
+            if dist(v)>dist(minvertex)+l(minvertex,v):
+                dist(v)=dist(minvertex)+l(minvertex,v)
+                decreasekey(q,dist(v))
+    return dist
+
+
+
+G ← graph([
+    ["A", "B", 4],
+    ["A", "C", 2],
+    ["B", "C", 1],
+    ["B", "D", 5],
+    ["C", "D", 8]
+], false)
+
+print dijkstra(G, "A")
